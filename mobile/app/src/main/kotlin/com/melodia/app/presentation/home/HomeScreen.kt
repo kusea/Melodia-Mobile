@@ -83,7 +83,7 @@ fun HomeScreen(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = DarkBackground
+        color = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -120,7 +120,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(DarkSurfaceElevated)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Person,
@@ -144,7 +144,7 @@ fun HomeScreen(
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = NeonViolet,
                             selectedLabelColor = Color.White,
-                            containerColor = DarkSurfaceElevated,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         shape = RoundedCornerShape(20.dp)
@@ -364,7 +364,7 @@ private fun QuickPickCard(
             .height(56.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable { onClick() },
-        color = DarkSurfaceElevated
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

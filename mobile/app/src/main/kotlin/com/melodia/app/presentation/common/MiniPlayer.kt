@@ -64,7 +64,7 @@ fun MiniPlayer(
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable { onExpandNowPlaying() },
-        color = DarkSurfaceElevated,
+        color = MaterialTheme.colorScheme.surfaceVariant,
         tonalElevation = 8.dp,
         shape = RoundedCornerShape(16.dp)
     ) {

@@ -1,16 +1,25 @@
 package com.melodia.app.data.repository
 
+import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import com.melodia.app.domain.model.SleepTimerConfig
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.AuthRepository
+import com.melodia.app.domain.repository.CatalogRepository
 import com.melodia.app.domain.repository.PlayerRepository
+import com.melodia.app.service.player.PlayerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,10 +31,13 @@ import kotlinx.coroutines.launch
 class PlayerRepositoryImpl(
     private val context: Context,
     private val authRepository: AuthRepository,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main)
+    private val catalogRepository: CatalogRepository,
+    private val resolveLocalEncryptedPath: (String) -> String? = { null },
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 ) : PlayerRepository {
 
-    private val player: ExoPlayer = ExoPlayer.Builder(context).build()
+    private var mediaController: MediaController? = null
+    private var pendingPlayAction: (() -> Unit)? = null
 
     private val _currentSong = MutableStateFlow<Song?>(null)
     override val currentSong: StateFlow<Song?> = _currentSong.asStateFlow()
@@ -51,48 +63,74 @@ class PlayerRepositoryImpl(
     private val _sleepTimerConfig = MutableStateFlow(SleepTimerConfig())
     override val sleepTimerConfig: StateFlow<SleepTimerConfig> = _sleepTimerConfig.asStateFlow()
 
+    private val _guestPreviewReached = MutableStateFlow(false)
+    override val guestPreviewReached: StateFlow<Boolean> = _guestPreviewReached.asStateFlow()
+
+    private val _playbackError = MutableStateFlow<String?>(null)
+    override val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
+
     private var progressTrackingJob: Job? = null
     private var sleepTimerJob: Job? = null
 
     init {
-        player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                _isPlaying.value = playing
-                if (playing) {
-                    startProgressTracking()
-                } else {
-                    stopProgressTracking()
-                }
-            }
+        connectController()
+    }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    _durationMs.value = player.duration.coerceAtLeast(0L)
-                } else if (playbackState == Player.STATE_ENDED) {
-                    if (_isRepeatEnabled.value) {
-                        player.seekTo(0)
-                        player.play()
-                    } else {
-                        skipToNext()
-                    }
+    private fun connectController() {
+        val sessionToken = SessionToken(context, ComponentName(context, PlayerService::class.java))
+        val controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
+        controllerFuture.addListener(
+            {
+                runCatching { controllerFuture.get() }.onSuccess { controller ->
+                    mediaController = controller
+                    controller.addListener(object : Player.Listener {
+                        override fun onIsPlayingChanged(playing: Boolean) {
+                            _isPlaying.value = playing
+                            if (playing) startProgressTracking() else stopProgressTracking()
+                        }
+
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY) {
+                                _durationMs.value = controller.duration.coerceAtLeast(0L)
+                            } else if (playbackState == Player.STATE_ENDED) {
+                                if (_isRepeatEnabled.value) {
+                                    controller.seekTo(0)
+                                    controller.play()
+                                } else {
+                                    skipToNext()
+                                }
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            _isPlaying.value = false
+                            _playbackError.value = "Cannot play this song: ${error.localizedMessage ?: "Network or stream error"}"
+                        }
+                    })
+                    pendingPlayAction?.invoke()
+                    pendingPlayAction = null
                 }
-            }
-        })
+            },
+            ContextCompat.getMainExecutor(context)
+        )
     }
 
     private fun startProgressTracking() {
         progressTrackingJob?.cancel()
         progressTrackingJob = scope.launch {
-            while (isActive && player.isPlaying) {
-                val pos = player.currentPosition
+            while (isActive) {
+                val controller = mediaController ?: break
+                if (!controller.isPlaying) break
+                val pos = controller.currentPosition
                 _currentPositionMs.value = pos
-                _durationMs.value = player.duration.coerceAtLeast(0L)
+                _durationMs.value = controller.duration.coerceAtLeast(0L)
 
-                // Check guest mode 30-second preview limit
                 val currentUser = authRepository.getCurrentUser().firstOrNull()
-                if (currentUser?.isGuest == true && pos >= 30_000L) {
-                    player.pause()
+                val isGuest = currentUser?.isGuest ?: true
+                if (PlaybackPolicy.shouldEnforceGuestPreviewLimit(isGuest, pos)) {
+                    controller.pause()
                     _isPlaying.value = false
+                    _guestPreviewReached.value = true
                     break
                 }
                 delay(250)
@@ -107,45 +145,103 @@ class PlayerRepositoryImpl(
 
     override fun playSong(song: Song, queue: List<Song>) {
         _currentSong.value = song
-        _currentQueue.value = if (queue.contains(song)) queue else listOf(song) + queue
+        _currentQueue.value = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
+        _guestPreviewReached.value = false
+        _playbackError.value = null
 
-        val mediaItem = MediaItem.fromUri(song.audioUrl)
-        player.setMediaItem(mediaItem)
-        player.prepare()
-        player.play()
-        _isPlaying.value = true
+        scope.launch(Dispatchers.IO) {
+            runCatching { catalogRepository.recordPlayHistory(song.id) }
+        }
+
+        val startPlayback: () -> Unit = {
+            val controller = mediaController
+            if (controller != null) {
+                val resolvedUri = PlaybackPolicy.resolvePlaybackUri(song, resolveLocalEncryptedPath(song.id))
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(song.title)
+                    .setArtist(song.artist)
+                    .setAlbumTitle(song.album)
+                    .apply {
+                        if (song.coverUrl.isNotBlank()) {
+                            setArtworkUri(Uri.parse(song.coverUrl))
+                        }
+                    }
+                    .build()
+                val mediaItem = MediaItem.Builder()
+                    .setMediaId(song.id)
+                    .setUri(resolvedUri)
+                    .setMediaMetadata(metadata)
+                    .build()
+                controller.setMediaItem(mediaItem)
+                controller.prepare()
+                controller.play()
+                _isPlaying.value = true
+            }
+        }
+
+        if (mediaController != null) {
+            startPlayback()
+        } else {
+            pendingPlayAction = startPlayback
+        }
+    }
+
+    override fun dismissGuestPreviewNotice() {
+        _guestPreviewReached.value = false
+    }
+
+    override fun dismissPlaybackError() {
+        _playbackError.value = null
     }
 
     override fun togglePlayPause() {
-        if (player.isPlaying) {
-            player.pause()
+        val controller = mediaController ?: return
+        if (controller.isPlaying) {
+            controller.pause()
             _isPlaying.value = false
-        } else {
-            if (_currentSong.value != null) {
-                player.play()
-                _isPlaying.value = true
+        } else if (_currentSong.value != null) {
+            scope.launch {
+                val isGuest = authRepository.getCurrentUser().firstOrNull()?.isGuest ?: true
+                if (!PlaybackPolicy.canResumePlayback(isGuest, controller.currentPosition)) {
+                    _guestPreviewReached.value = true
+                    _isPlaying.value = false
+                } else {
+                    controller.play()
+                    _isPlaying.value = true
+                }
             }
         }
     }
 
     override fun seekTo(positionMs: Long) {
-        player.seekTo(positionMs)
-        _currentPositionMs.value = positionMs
+        scope.launch {
+            val isGuest = authRepository.getCurrentUser().firstOrNull()?.isGuest ?: true
+            val clamped = PlaybackPolicy.clampSeekPosition(isGuest, positionMs)
+            mediaController?.seekTo(clamped)
+            _currentPositionMs.value = clamped
+            if (isGuest && positionMs >= PlaybackPolicy.GUEST_PREVIEW_LIMIT_MS) {
+                mediaController?.pause()
+                _isPlaying.value = false
+                _guestPreviewReached.value = true
+            }
+        }
     }
 
     override fun skipToNext() {
         val queue = _currentQueue.value
         val current = _currentSong.value ?: return
         val currentIndex = queue.indexOfFirst { it.id == current.id }
-        if (currentIndex != -1 && currentIndex < queue.size - 1) {
-            val nextSong = queue[currentIndex + 1]
-            playSong(nextSong, queue)
-        } else if (_isShuffleEnabled.value && queue.isNotEmpty()) {
-            val randomSong = queue.random()
-            playSong(randomSong, queue)
-        } else if (queue.isNotEmpty()) {
-            // Loop back to start
-            playSong(queue.first(), queue)
+        val targetIndex = PlaybackPolicy.nextIndex(
+            queueSize = queue.size,
+            currentIndex = currentIndex,
+            isShuffle = _isShuffleEnabled.value,
+            isRepeat = _isRepeatEnabled.value
+        )
+        if (targetIndex != null) {
+            playSong(queue[targetIndex], queue)
+        } else {
+            mediaController?.pause()
+            _isPlaying.value = false
         }
     }
 
@@ -154,8 +250,7 @@ class PlayerRepositoryImpl(
         val current = _currentSong.value ?: return
         val currentIndex = queue.indexOfFirst { it.id == current.id }
         if (currentIndex > 0) {
-            val prevSong = queue[currentIndex - 1]
-            playSong(prevSong, queue)
+            playSong(queue[currentIndex - 1], queue)
         } else {
             seekTo(0)
         }
@@ -170,12 +265,7 @@ class PlayerRepositoryImpl(
     }
 
     override fun reorderQueue(fromIndex: Int, toIndex: Int) {
-        val list = _currentQueue.value.toMutableList()
-        if (fromIndex in list.indices && toIndex in list.indices) {
-            val item = list.removeAt(fromIndex)
-            list.add(toIndex, item)
-            _currentQueue.value = list
-        }
+        _currentQueue.value = PlaybackPolicy.reorderQueue(_currentQueue.value, fromIndex, toIndex)
     }
 
     override fun removeFromQueue(index: Int) {
@@ -208,16 +298,10 @@ class PlayerRepositoryImpl(
                 delay(1000)
                 remaining--
                 _sleepTimerConfig.value = _sleepTimerConfig.value.copy(remainingSeconds = remaining)
-
-                // If smooth fade out enabled and under 30 seconds left
-                if (smoothFadeOut && remaining in 1..30) {
-                    val volume = remaining / 30f
-                    player.volume = volume
-                }
+                mediaController?.volume = PlaybackPolicy.computeSleepTimerVolume(remaining, smoothFadeOut)
             }
-            // Timer expired: stop playback
-            player.pause()
-            player.volume = 1f
+            mediaController?.pause()
+            mediaController?.volume = 1f
             _isPlaying.value = false
             _sleepTimerConfig.value = SleepTimerConfig(isRunning = false)
         }
@@ -226,7 +310,7 @@ class PlayerRepositoryImpl(
     override fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        player.volume = 1f
+        mediaController?.volume = 1f
         _sleepTimerConfig.value = SleepTimerConfig(isRunning = false)
     }
 }

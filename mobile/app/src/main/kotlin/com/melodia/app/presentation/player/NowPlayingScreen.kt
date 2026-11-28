@@ -107,7 +107,7 @@ fun NowPlayingScreen(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = DarkBackground
+        color = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -336,7 +336,7 @@ fun NowPlayingScreen(
                     .fillMaxWidth()
                     .clickable { onOpenLyrics() },
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(

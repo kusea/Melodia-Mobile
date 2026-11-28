@@ -1,5 +1,15 @@
 package com.melodia.app.data.repository
 
+import com.melodia.app.data.remote.firebase.CatalogDataSource
+import com.melodia.app.domain.model.Album
+import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Playlist
+import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.model.User
+import com.melodia.app.domain.repository.AuthRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -9,57 +19,168 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+private class FakeAuthRepoForCatalog(initialUser: User? = null) : AuthRepository {
+    val userFlow = MutableStateFlow(initialUser)
+    override fun getCurrentUser(): Flow<User?> = userFlow.asStateFlow()
+    override suspend fun login(email: String, password: String) = Result.failure<User>(NotImplementedError())
+    override suspend fun register(username: String, email: String, password: String) = Result.failure<User>(NotImplementedError())
+    override suspend fun loginAsGuest(): User = User("guest_1", "guest@melodia.local", "Guest", isGuest = true).also { userFlow.value = it }
+    override suspend fun logout() { userFlow.value = null }
+    override suspend fun savePreferredGenres(genres: List<String>) {}
+}
+
+private class FakeCatalogDataSource : CatalogDataSource {
+    val songsFlow = MutableStateFlow(
+        listOf(
+            Song(
+                id = "s_01",
+                title = "Midnight Echoes",
+                artist = "Aurora Waves",
+                artistId = "a_01",
+                album = "Neon Odyssey",
+                albumId = "al_01",
+                durationSec = 222,
+                audioUrl = "https://res.cloudinary.com/demo/video/upload/s1.mp3",
+                coverUrl = "https://res.cloudinary.com/demo/image/upload/s1.jpg"
+            ),
+            Song(
+                id = "s_02",
+                title = "Solar Flares",
+                artist = "Aurora Waves",
+                artistId = "a_01",
+                album = "Neon Odyssey",
+                albumId = "al_01",
+                durationSec = 210,
+                audioUrl = "https://res.cloudinary.com/demo/video/upload/s2.mp3",
+                coverUrl = "https://res.cloudinary.com/demo/image/upload/s2.jpg"
+            )
+        )
+    )
+    val artistsFlow = MutableStateFlow(
+        listOf(
+            Artist(
+                id = "a_01",
+                name = "Aurora Waves",
+                bio = "Synthwave duo",
+                imageUrl = "https://res.cloudinary.com/demo/image/upload/a1.jpg",
+                monthlyListeners = "1.2M"
+            )
+        )
+    )
+    val albumsFlow = MutableStateFlow(
+        listOf(
+            Album(
+                id = "al_01",
+                title = "Neon Odyssey",
+                artist = "Aurora Waves",
+                artistId = "a_01",
+                coverUrl = "https://res.cloudinary.com/demo/image/upload/al1.jpg",
+                releaseYear = 2024,
+                trackCount = 2,
+                durationSec = 432
+            )
+        )
+    )
+    val playlistsFlow = MutableStateFlow(
+        listOf(
+            Playlist(
+                id = "pl_01",
+                name = "Synthwave Dreams",
+                description = "Retro mix",
+                coverUrl = "https://res.cloudinary.com/demo/image/upload/pl1.jpg",
+                songCount = 2
+            )
+        )
+    )
+    val favoriteIdsFlow = MutableStateFlow<Set<String>>(emptySet())
+    val historyIdsFlow = MutableStateFlow<List<String>>(emptyList())
+    var setFavoriteCalls = 0
+    var appendHistoryCalls = 0
+
+    override fun observeSongs(): Flow<List<Song>> = songsFlow.asStateFlow()
+    override fun observeArtists(): Flow<List<Artist>> = artistsFlow.asStateFlow()
+    override fun observeAlbums(): Flow<List<Album>> = albumsFlow.asStateFlow()
+    override fun observeCuratedPlaylists(): Flow<List<Playlist>> = playlistsFlow.asStateFlow()
+    override fun observeFavoriteIds(uid: String): Flow<Set<String>> = favoriteIdsFlow.asStateFlow()
+    override fun observeHistorySongIds(uid: String): Flow<List<String>> = historyIdsFlow.asStateFlow()
+
+    override suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean) {
+        setFavoriteCalls++
+        favoriteIdsFlow.value = if (isFavorite) {
+            favoriteIdsFlow.value + songId
+        } else {
+            favoriteIdsFlow.value - songId
+        }
+    }
+
+    override suspend fun appendHistory(uid: String, songId: String) {
+        appendHistoryCalls++
+        historyIdsFlow.value = listOf(songId) + historyIdsFlow.value.filterNot { it == songId }
+    }
+}
+
 class CatalogRepositoryTest {
 
+    private lateinit var authRepo: FakeAuthRepoForCatalog
+    private lateinit var dataSource: FakeCatalogDataSource
     private lateinit var catalogRepository: CatalogRepositoryImpl
 
     @Before
     fun setUp() {
-        catalogRepository = CatalogRepositoryImpl()
+        authRepo = FakeAuthRepoForCatalog(
+            User(id = "u_1", email = "linh@example.com", displayName = "Linh", isGuest = false)
+        )
+        dataSource = FakeCatalogDataSource()
+        catalogRepository = CatalogRepositoryImpl(dataSource, authRepo)
     }
 
     @Test
-    fun getQuickPicks_returnsNonEmptyList() = runTest {
+    fun getQuickPicks_returnsFirestoreSongs() = runTest {
         val songs = catalogRepository.getQuickPicks().first()
-        assertTrue(songs.isNotEmpty())
+        assertEquals(2, songs.size)
         assertEquals("Midnight Echoes", songs.first().title)
     }
 
     @Test
-    fun searchSongs_withMatchingQuery_returnsMatchingSongs() = runTest {
-        val results = catalogRepository.searchSongs("Aurora").first()
-        assertTrue(results.isNotEmpty())
-        assertTrue(results.all { it.artist.contains("Aurora") || it.title.contains("Aurora") })
+    fun searchSongs_artists_albums_playlists_filterAcrossAllFields() = runTest {
+        assertEquals(1, catalogRepository.searchSongs("Solar").first().size)
+        assertEquals(1, catalogRepository.searchArtists("Aurora").first().size)
+        assertEquals(1, catalogRepository.searchAlbums("Odyssey").first().size)
+        assertEquals(1, catalogRepository.searchPlaylists("Synthwave").first().size)
+        assertTrue(catalogRepository.searchSongs("NotMatching999").first().isEmpty())
     }
 
     @Test
-    fun searchSongs_withNonMatchingQuery_returnsEmptyList() = runTest {
-        val results = catalogRepository.searchSongs("Xyzz99synth").first()
-        assertTrue(results.isEmpty())
+    fun getAlbumById_returnsPopulatedAlbumWithSongs() = runTest {
+        val album = catalogRepository.getAlbumById("al_01").first()
+        assertNotNull(album)
+        assertEquals("Neon Odyssey", album!!.title)
+        assertEquals(2, album.songs.size)
     }
 
     @Test
-    fun toggleFavorite_flipsFavoriteState() = runTest {
-        val initialFavorites = catalogRepository.getFavorites().first()
-        val targetSong = initialFavorites.first()
-        assertTrue(targetSong.isFavorite)
+    fun toggleFavorite_forAuthenticatedUser_persistsToDataSourceAndUpdatesFlow() = runTest {
+        catalogRepository.toggleFavorite("s_01")
+        assertEquals(1, dataSource.setFavoriteCalls)
+        assertTrue(catalogRepository.getFavorites().first().any { it.id == "s_01" })
 
-        catalogRepository.toggleFavorite(targetSong.id)
-
-        val updatedFavorites = catalogRepository.getFavorites().first()
-        assertFalse(updatedFavorites.any { it.id == targetSong.id })
-
-        catalogRepository.toggleFavorite(targetSong.id)
-        val restoredFavorites = catalogRepository.getFavorites().first()
-        assertTrue(restoredFavorites.any { it.id == targetSong.id })
+        catalogRepository.toggleFavorite("s_01")
+        assertEquals(2, dataSource.setFavoriteCalls)
+        assertFalse(catalogRepository.getFavorites().first().any { it.id == "s_01" })
     }
 
     @Test
-    fun recordPlayHistory_addsSongToFrontOfHistory() = runTest {
-        val songId = "s_06"
-        catalogRepository.recordPlayHistory(songId)
+    fun toggleFavorite_forGuestUser_doesNotWriteToDataSource() = runTest {
+        authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
+        catalogRepository.toggleFavorite("s_01")
+        assertEquals(0, dataSource.setFavoriteCalls)
+    }
 
+    @Test
+    fun recordPlayHistory_forAuthenticatedUser_updatesHistoryAndCallsDataSource() = runTest {
+        catalogRepository.recordPlayHistory("s_02")
+        assertEquals(1, dataSource.appendHistoryCalls)
         val history = catalogRepository.getListeningHistory().first()
-        assertEquals(songId, history.first().id)
+        assertEquals("s_02", history.first().id)
     }
 }

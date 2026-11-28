@@ -1,128 +1,193 @@
 package com.melodia.app.data.repository
 
 import android.content.Context
-import com.melodia.app.data.remote.mock.MockDataProvider
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.StatFs
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.melodia.app.data.local.downloads.DownloadGuardPolicy
+import com.melodia.app.data.local.downloads.LocalDownloadStore
+import com.melodia.app.data.local.preferences.SettingsDataStore
 import com.melodia.app.domain.model.DownloadStatus
 import com.melodia.app.domain.model.DownloadTask
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.AuthRepository
+import com.melodia.app.domain.repository.CatalogRepository
+import com.melodia.app.domain.repository.DownloadEnqueueOutcome
 import com.melodia.app.domain.repository.DownloadRepository
 import com.melodia.app.domain.repository.StorageInfo
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import com.melodia.app.service.download.DownloadWorker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 class DownloadRepositoryImpl(
     private val context: Context,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO)
+    private val localDownloadStore: LocalDownloadStore,
+    private val settingsDataStore: SettingsDataStore,
+    private val authRepository: AuthRepository,
+    private val catalogRepository: CatalogRepository
 ) : DownloadRepository {
 
-    private val downloadedSongsFlow = MutableStateFlow<List<Song>>(
-        MockDataProvider.songs.filter { it.isDownloaded }
-    )
+    companion object {
+        const val DOWNLOAD_TAG = "melodia_download"
+    }
 
-    private val activeTasksFlow = MutableStateFlow<List<DownloadTask>>(
-        listOf(
-            DownloadTask(
-                songId = "s_active_1",
-                title = "Starlight Drift",
-                artist = "Aurora Waves",
-                coverUrl = "https://picsum.photos/seed/starlight/400/400",
-                totalBytes = 51_000_000L,
-                downloadedBytes = 42_800_000L,
-                speedBytesPerSec = 7_130_304L, // 6.8 MB/s
-                status = DownloadStatus.DOWNLOADING
-            ),
-            DownloadTask(
-                songId = "s_active_2",
-                title = "Solar Flares",
-                artist = "Aurora Waves",
-                coverUrl = "https://picsum.photos/seed/solar/400/400",
-                totalBytes = 47_100_000L,
-                downloadedBytes = 24_500_000L,
-                speedBytesPerSec = 4_718_592L, // 4.5 MB/s
-                status = DownloadStatus.DOWNLOADING
-            ),
-            DownloadTask(
-                songId = "s_active_3",
-                title = "Hyperdrive Echo",
-                artist = "Bicep & Friends",
-                coverUrl = "https://picsum.photos/seed/hyper/400/400",
-                totalBytes = 11_600_000L,
-                downloadedBytes = 2_100_000L,
-                speedBytesPerSec = 3_040_870L, // 2.9 MB/s
-                status = DownloadStatus.DOWNLOADING
-            )
-        )
-    )
+    private val workManager = WorkManager.getInstance(context.applicationContext)
+    private val pendingMetadata = MutableStateFlow<Map<String, Song>>(emptyMap())
 
-    private val storageInfoFlow = MutableStateFlow(
-        StorageInfo(
-            melodiaUsedBytes = 5_798_205_850L, // ~5.4 GB
-            otherUsedBytes = 45_097_156_608L,   // ~42 GB
-            freeBytes = 86_543_974_400L,        // ~80.6 GB
-            isWifiOnly = true
-        )
-    )
-
-    override fun getDownloadedSongs(): Flow<List<Song>> = downloadedSongsFlow.asStateFlow()
-
-    override fun getActiveTasks(): Flow<List<DownloadTask>> = activeTasksFlow.asStateFlow()
-
-    override suspend fun enqueueDownload(song: Song) {
-        val newTask = DownloadTask(
-            songId = song.id,
-            title = song.title,
-            artist = song.artist,
-            coverUrl = song.coverUrl,
-            totalBytes = 35_000_000L,
-            downloadedBytes = 0L,
-            speedBytesPerSec = 5_242_880L,
-            status = DownloadStatus.QUEUED
-        )
-        activeTasksFlow.value = activeTasksFlow.value + newTask
-
-        // Simulate background download with progress
-        scope.launch {
-            delay(1000)
-            activeTasksFlow.value = activeTasksFlow.value.map {
-                if (it.songId == song.id) it.copy(status = DownloadStatus.DOWNLOADING) else it
-            }
-            var downloaded = 0L
-            while (downloaded < 35_000_000L) {
-                delay(500)
-                downloaded += 5_000_000L
-                activeTasksFlow.value = activeTasksFlow.value.map {
-                    if (it.songId == song.id) it.copy(downloadedBytes = downloaded.coerceAtMost(35_000_000L)) else it
-                }
-            }
-            // Finished
-            activeTasksFlow.value = activeTasksFlow.value.filter { it.songId != song.id }
-            val completedSong = song.copy(isDownloaded = true)
-            downloadedSongsFlow.value = downloadedSongsFlow.value + completedSong
+    override fun getDownloadedSongs(): Flow<List<Song>> =
+        localDownloadStore.recordsFlow.map { records ->
+            records.sortedByDescending { it.downloadedAtEpochMs }.map { it.toSong() }
         }
+
+    override fun getActiveTasks(): Flow<List<DownloadTask>> =
+        combine(
+            workManager.getWorkInfosByTagFlow(DOWNLOAD_TAG),
+            pendingMetadata
+        ) { workInfos, metadataMap ->
+            workInfos.mapNotNull { info ->
+                if (info.state == WorkInfo.State.SUCCEEDED || info.state == WorkInfo.State.CANCELLED) {
+                    return@mapNotNull null
+                }
+                val songIdTag = info.tags.firstOrNull { it.startsWith("song:") }?.removePrefix("song:")
+                val songId = info.progress.getString(DownloadWorker.KEY_SONG_ID) ?: songIdTag ?: return@mapNotNull null
+                val meta = metadataMap[songId]
+                val title = info.progress.getString(DownloadWorker.KEY_TITLE) ?: meta?.title ?: songId
+                val artist = info.progress.getString(DownloadWorker.KEY_ARTIST) ?: meta?.artist ?: ""
+                val downloaded = info.progress.getLong(DownloadWorker.KEY_PROGRESS_BYTES, 0L)
+                val total = info.progress.getLong(DownloadWorker.KEY_TOTAL_BYTES, 0L)
+                val status = when (info.state) {
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> DownloadStatus.QUEUED
+                    WorkInfo.State.RUNNING -> DownloadStatus.DOWNLOADING
+                    WorkInfo.State.FAILED -> DownloadStatus.FAILED
+                    else -> DownloadStatus.PAUSED
+                }
+                DownloadTask(
+                    songId = songId,
+                    title = title,
+                    artist = artist,
+                    coverUrl = meta?.coverUrl.orEmpty(),
+                    totalBytes = total.coerceAtLeast(1L),
+                    downloadedBytes = downloaded,
+                    speedBytesPerSec = 0L,
+                    status = status
+                )
+            }
+        }
+
+    override suspend fun enqueueDownload(song: Song): DownloadEnqueueOutcome {
+        val user = authRepository.getCurrentUser().firstOrNull()
+        val alreadyDownloaded = localDownloadStore.getLocalFilePath(song.id) != null
+        val freeBytes = readFreeBytes()
+        val wifiOnly = settingsDataStore.isWifiOnly.first()
+        val isUnmetered = isOnUnmeteredNetwork()
+
+        val outcome = DownloadGuardPolicy.determineEnqueueOutcome(
+            isAuthenticated = user != null,
+            isGuest = user?.isGuest == true,
+            alreadyDownloaded = alreadyDownloaded,
+            freeBytes = freeBytes,
+            isWifiOnly = wifiOnly,
+            isOnUnmeteredNetwork = isUnmetered
+        )
+
+        if (outcome != DownloadEnqueueOutcome.QUEUED && outcome != DownloadEnqueueOutcome.WAITING_FOR_WIFI) {
+            return outcome
+        }
+
+        pendingMetadata.value = pendingMetadata.value + (song.id to song)
+
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(DownloadGuardPolicy.requiredNetworkType(wifiOnly))
+            .build()
+
+        val inputData = workDataOf(
+            DownloadWorker.KEY_SONG_ID to song.id,
+            DownloadWorker.KEY_TITLE to song.title,
+            DownloadWorker.KEY_ARTIST to song.artist,
+            DownloadWorker.KEY_ARTIST_ID to song.artistId,
+            DownloadWorker.KEY_ALBUM to song.album,
+            DownloadWorker.KEY_ALBUM_ID to song.albumId,
+            DownloadWorker.KEY_DURATION_SEC to song.durationSec,
+            DownloadWorker.KEY_AUDIO_URL to song.audioUrl,
+            DownloadWorker.KEY_COVER_URL to song.coverUrl,
+            DownloadWorker.KEY_IS_LOSSLESS to song.isLossless,
+            DownloadWorker.KEY_BITRATE_KBPS to song.bitrateKbps,
+            DownloadWorker.KEY_LYRICS to song.lyrics,
+            DownloadWorker.KEY_PLAY_COUNT to song.playCount
+        )
+
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .addTag(DOWNLOAD_TAG)
+            .addTag("song:${song.id}")
+            .setInputData(inputData)
+            .build()
+
+        workManager.enqueueUniqueWork(
+            "download_${song.id}",
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+        return outcome
     }
 
     override suspend fun pauseDownload(songId: String) {
-        activeTasksFlow.value = activeTasksFlow.value.map {
-            if (it.songId == songId) it.copy(status = DownloadStatus.PAUSED) else it
-        }
+        workManager.cancelUniqueWork("download_$songId")
     }
 
     override suspend fun resumeDownload(songId: String) {
-        activeTasksFlow.value = activeTasksFlow.value.map {
-            if (it.songId == songId) it.copy(status = DownloadStatus.DOWNLOADING) else it
-        }
+        val song = pendingMetadata.value[songId]
+            ?: catalogRepository.getSongById(songId).firstOrNull()
+            ?: return
+        enqueueDownload(song)
     }
 
     override suspend fun deleteDownload(songId: String) {
-        downloadedSongsFlow.value = downloadedSongsFlow.value.filter { it.id != songId }
-        activeTasksFlow.value = activeTasksFlow.value.filter { it.songId != songId }
+        workManager.cancelUniqueWork("download_$songId")
+        localDownloadStore.deleteRecord(songId)
     }
 
-    override fun getStorageInfo(): Flow<StorageInfo> = storageInfoFlow.asStateFlow()
+    override fun getStorageInfo(): Flow<StorageInfo> =
+        combine(
+            localDownloadStore.recordsFlow,
+            settingsDataStore.isWifiOnly
+        ) { records, wifiOnly ->
+            val melodiaUsed = records.sumOf { it.sizeBytes }
+            val stat = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
+            val total = stat?.totalBytes ?: 0L
+            val free = stat?.availableBytes ?: 0L
+            val otherUsed = (total - free - melodiaUsed).coerceAtLeast(0L)
+            StorageInfo(
+                melodiaUsedBytes = melodiaUsed,
+                otherUsedBytes = otherUsed,
+                freeBytes = free,
+                isWifiOnly = wifiOnly
+            )
+        }
+
+    private fun isOnUnmeteredNetwork(): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }.getOrDefault(false)
+
+    private fun readFreeBytes(): Long = runCatching {
+        StatFs(File(context.filesDir.absolutePath).absolutePath).availableBytes
+    }.getOrDefault(0L)
 }

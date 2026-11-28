@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -55,13 +57,43 @@ fun PlaylistDetailScreen(
     onSongMoreClick: (Song) -> Unit,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
+    onDownloadAll: () -> Unit = {},
+    isUserPlaylist: Boolean = false,
+    onDeletePlaylist: (() -> Unit)? = null,
+    onRemoveSong: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    if (playlist == null) return
+    if (playlist == null) {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp)
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                Text(
+                    text = "Playlist not found or deleted",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        return
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = DarkBackground
+        color = MaterialTheme.colorScheme.background
     ) {
         LazyColumn(
             modifier = Modifier
@@ -142,13 +174,23 @@ fun PlaylistDetailScreen(
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
-                            IconButton(onClick = {}) {
+                            IconButton(onClick = onDownloadAll) {
                                 Icon(
                                     imageVector = Icons.Default.Download,
                                     contentDescription = "Download All",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(28.dp)
                                 )
+                            }
+                            if (isUserPlaylist && onDeletePlaylist != null) {
+                                IconButton(onClick = onDeletePlaylist) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete Playlist",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -187,12 +229,28 @@ fun PlaylistDetailScreen(
 
             // Songs List
             itemsIndexed(playlist.songs) { index, song ->
-                SongItemRow(
-                    song = song,
-                    indexNumber = index + 1,
-                    onSongClick = { onSongClick(song) },
-                    onMoreClick = { onSongMoreClick(song) }
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        SongItemRow(
+                            song = song,
+                            indexNumber = index + 1,
+                            onSongClick = { onSongClick(song) },
+                            onMoreClick = { onSongMoreClick(song) }
+                        )
+                    }
+                    if (isUserPlaylist && onRemoveSong != null) {
+                        IconButton(onClick = { onRemoveSong(song) }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Remove from playlist",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
     }

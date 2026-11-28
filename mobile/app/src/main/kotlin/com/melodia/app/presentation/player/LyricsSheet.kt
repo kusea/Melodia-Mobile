@@ -68,7 +68,7 @@ fun LyricsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = DarkBackground
+        containerColor = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -124,9 +124,9 @@ fun LyricsSheet(
                     val isPast = index < activeIndex
 
                     val textColor = when {
-                        isActive -> Color.White
+                        isActive -> MaterialTheme.colorScheme.onSurface
                         isPast -> MaterialTheme.colorScheme.onSurfaceVariant
-                        else -> Color(0xFF555268)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     }
 
                     val fontSize = if (isActive) 24.sp else 18.sp

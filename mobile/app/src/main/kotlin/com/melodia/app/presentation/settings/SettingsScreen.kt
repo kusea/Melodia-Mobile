@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,24 +60,32 @@ import com.melodia.app.presentation.theme.DarkSurfaceElevated
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     currentUser: User?,
+    themeMode: String = "DARK",
+    audioQuality: String = "320 kbps",
+    isWifiOnly: Boolean = true,
+    isOfflineModeOnly: Boolean = false,
+    melodiaUsedBytes: Long = 0L,
+    onThemeModeChange: (String) -> Unit = {},
+    onAudioQualityChange: (String) -> Unit = {},
+    onWifiOnlyChange: (Boolean) -> Unit = {},
+    onOfflineModeChange: (Boolean) -> Unit = {},
+    onClearCache: () -> Unit = {},
+    onOpenAdmin: () -> Unit = {},
     onBack: () -> Unit,
     onLogout: () -> Unit,
     onOpenAuth: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedTheme by remember { mutableStateOf("Dark") }
-    var offlineMode by remember { mutableStateOf(false) }
-    var highContrastLyrics by remember { mutableStateOf(true) }
     var fontScaleSupport by remember { mutableStateOf(true) }
-    var audioQuality by remember { mutableStateOf("Lossless FLAC") }
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = DarkBackground
+        color = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -110,7 +120,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Row(
                     modifier = Modifier
@@ -172,25 +182,25 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = stringResource(R.string.theme),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Dark", "Light", "System").forEach { themeName ->
+                        listOf("DARK" to "Dark", "LIGHT" to "Light", "SYSTEM" to "System").forEach { (key, label) ->
                             FilterChip(
-                                selected = selectedTheme == themeName,
-                                onClick = { selectedTheme = themeName },
-                                label = { Text(themeName) },
+                                selected = themeMode == key,
+                                onClick = { onThemeModeChange(key) },
+                                label = { Text(label) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = NeonViolet,
                                     selectedLabelColor = Color.White,
-                                    containerColor = DarkBackground
+                                    containerColor = MaterialTheme.colorScheme.surface
                                 )
                             )
                         }
@@ -207,29 +217,63 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.audio_quality),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("64 kbps", "128 kbps", "320 kbps", "Lossless FLAC").forEach { quality ->
+                            FilterChip(
+                                selected = audioQuality == quality,
+                                onClick = { onAudioQualityChange(quality) },
+                                label = { Text(quality) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NeonViolet,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.audio_quality),
+                                text = "Download over Wi-Fi only",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = audioQuality,
+                                text = "Avoid mobile data charges when saving songs offline",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyanAccent
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Switch(
+                            checked = isWifiOnly,
+                            onCheckedChange = onWifiOnlyChange,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = NeonViolet
+                            )
+                        )
                     }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -240,7 +284,7 @@ fun SettingsScreen(
                             Text(
                                 text = stringResource(R.string.offline_mode),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = stringResource(R.string.offline_mode_desc),
@@ -249,8 +293,8 @@ fun SettingsScreen(
                             )
                         }
                         Switch(
-                            checked = offlineMode,
-                            onCheckedChange = { offlineMode = it },
+                            checked = isOfflineModeOnly,
+                            onCheckedChange = onOfflineModeChange,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = NeonViolet
@@ -258,7 +302,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -269,16 +313,18 @@ fun SettingsScreen(
                             Text(
                                 text = stringResource(R.string.storage_cache),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = MaterialTheme.colorScheme.onSurface
                             )
+                            val usedMb = "%.1f MB".format(melodiaUsedBytes / (1024.0 * 1024.0))
                             Text(
-                                text = "Audio (5.4 GB) • Cache (1.8 GB)",
+                                text = "Encrypted Offline Audio: $usedMb",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         OutlinedButton(
                             onClick = {
+                                onClearCache()
                                 Toast.makeText(context, "Cache cleared successfully", Toast.LENGTH_SHORT).show()
                             },
                             shape = RoundedCornerShape(16.dp)
@@ -298,7 +344,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -310,7 +356,7 @@ fun SettingsScreen(
                             Text(
                                 text = stringResource(R.string.text_scaling),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = stringResource(R.string.text_scaling_desc),
@@ -339,6 +385,17 @@ fun SettingsScreen(
                     .padding(horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                if (currentUser?.role == "admin") {
+                    Button(
+                        onClick = onOpenAdmin,
+                        colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Open Admin Catalog Manager", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
                 if (currentUser?.isGuest == true) {
                     Button(
                         onClick = onOpenAuth,

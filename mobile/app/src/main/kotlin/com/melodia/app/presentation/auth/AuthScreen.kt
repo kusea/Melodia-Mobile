@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -64,18 +65,23 @@ enum class AuthMode {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
-    onLoginSuccess: (String, String) -> Unit,
-    onRegisterSuccess: (String, String, String) -> Unit,
+    onLoginSubmit: (String, String) -> Unit,
+    onRegisterSubmit: (String, String, String, List<String>) -> Unit,
     onGuestLogin: () -> Unit,
-    onFinishGenrePicker: (List<String>) -> Unit,
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
+    onClearError: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var mode by remember { mutableStateOf(AuthMode.SIGN_IN) }
 
-    var email by remember { mutableStateOf("alex.rivera@melodia.stream") }
-    var password by remember { mutableStateOf("soundtracks2026") }
-    var username by remember { mutableStateOf("AlexRivera") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
     val selectedGenres = remember { mutableStateListOf("Synthwave", "Lo-Fi Chill", "Cyberpunk EDM") }
+
+    val displayedError = localError ?: errorMessage
 
     val allGenres = listOf(
         "Synthwave", "Lo-Fi Chill", "Cyberpunk EDM", "Dream Pop",
@@ -85,7 +91,7 @@ fun AuthScreen(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = DarkBackground
+        color = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -128,9 +134,14 @@ fun AuthScreen(
 
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = {
+                            email = it
+                            localError = null
+                            onClearError()
+                        },
                         label = { Text(stringResource(R.string.email_address)) },
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -139,31 +150,64 @@ fun AuthScreen(
 
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it },
+                        onValueChange = {
+                            password = it
+                            localError = null
+                            onClearError()
+                        },
                         label = { Text(stringResource(R.string.password)) },
                         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                         visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
 
+                    if (!displayedError.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = displayedError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(24.dp))
 
                     Button(
-                        onClick = { onLoginSuccess(email, password) },
+                        onClick = {
+                            if (email.isBlank() || !email.contains("@")) {
+                                localError = "Please enter a valid email address"
+                            } else if (password.length < 6) {
+                                localError = "Password must be at least 6 characters"
+                            } else {
+                                onLoginSubmit(email.trim(), password)
+                            }
+                        },
+                        enabled = !isLoading,
                         colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
                     ) {
-                        Text(stringResource(R.string.sign_in), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(stringResource(R.string.sign_in), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     OutlinedButton(
                         onClick = onGuestLogin,
+                        enabled = !isLoading,
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -180,7 +224,11 @@ fun AuthScreen(
                             text = "Sign Up",
                             color = NeonViolet,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { mode = AuthMode.SIGN_UP }
+                            modifier = Modifier.clickable {
+                                localError = null
+                                onClearError()
+                                mode = AuthMode.SIGN_UP
+                            }
                         )
                     }
                 }
@@ -202,9 +250,14 @@ fun AuthScreen(
 
                     OutlinedTextField(
                         value = username,
-                        onValueChange = { username = it },
+                        onValueChange = {
+                            username = it
+                            localError = null
+                            onClearError()
+                        },
                         label = { Text("Tên người dùng") },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -213,9 +266,14 @@ fun AuthScreen(
 
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = {
+                            email = it
+                            localError = null
+                            onClearError()
+                        },
                         label = { Text("Email") },
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -224,34 +282,67 @@ fun AuthScreen(
 
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Mật khẩu") },
+                        onValueChange = {
+                            password = it
+                            localError = null
+                            onClearError()
+                        },
+                        label = { Text("Mật khẩu (tối thiểu 8 ký tự)") },
                         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                         visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
 
+                    val strengthScore = listOf(
+                        password.length >= 8,
+                        password.any { it.isUpperCase() },
+                        password.any { it.isDigit() },
+                        password.any { !it.isLetterOrDigit() }
+                    ).count { it }
                     Spacer(modifier = Modifier.height(8.dp))
                     LinearProgressIndicator(
-                        progress = { 1.0f },
-                        color = CyanAccent,
+                        progress = { (strengthScore / 4f).coerceAtLeast(0.1f) },
+                        color = if (strengthScore >= 3) CyanAccent else HiResGold,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
                     )
                     Text(
-                        text = "Độ bảo mật: Mạnh (4/4)",
+                        text = "Độ bảo mật: ${if (strengthScore >= 3) "Mạnh" else "Cơ bản"} ($strengthScore/4)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyanAccent,
+                        color = if (strengthScore >= 3) CyanAccent else HiResGold,
                         modifier = Modifier.align(Alignment.Start)
                     )
+
+                    if (!displayedError.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = displayedError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(24.dp))
 
                     Button(
-                        onClick = { mode = AuthMode.GENRE_PICKER },
+                        onClick = {
+                            when {
+                                username.isBlank() -> localError = "Vui lòng nhập tên người dùng"
+                                email.isBlank() || !email.contains("@") -> localError = "Email không hợp lệ"
+                                password.length < 8 -> localError = "Mật khẩu phải có ít nhất 8 ký tự"
+                                else -> {
+                                    localError = null
+                                    onClearError()
+                                    mode = AuthMode.GENRE_PICKER
+                                }
+                            }
+                        },
+                        enabled = !isLoading,
                         colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
@@ -262,7 +353,11 @@ fun AuthScreen(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    TextButton(onClick = { mode = AuthMode.SIGN_IN }) {
+                    TextButton(onClick = {
+                        localError = null
+                        onClearError()
+                        mode = AuthMode.SIGN_IN
+                    }) {
                         Text("Đã có tài khoản? Đăng nhập ngay", color = NeonViolet)
                     }
                 }
@@ -301,7 +396,7 @@ fun AuthScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
-                                    .background(if (isSelected) NeonViolet else DarkSurfaceElevated)
+                                    .background(if (isSelected) NeonViolet else MaterialTheme.colorScheme.surfaceVariant)
                                     .clickable {
                                         if (isSelected) selectedGenres.remove(genre)
                                         else selectedGenres.add(genre)
@@ -330,24 +425,46 @@ fun AuthScreen(
                         }
                     }
 
+                    if (!displayedError.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = displayedError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(32.dp))
 
                     Button(
                         onClick = {
-                            onRegisterSuccess(username, email, password)
-                            onFinishGenrePicker(selectedGenres.toList())
+                            onRegisterSubmit(username.trim(), email.trim(), password, selectedGenres.toList())
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
                         shape = RoundedCornerShape(24.dp),
-                        enabled = selectedGenres.size >= 3,
+                        enabled = selectedGenres.size >= 3 && !isLoading,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
                     ) {
-                        Text(
-                            text = if (selectedGenres.size >= 3) "Personalize My Music (${selectedGenres.size})" else "Select at least 3",
-                            fontWeight = FontWeight.Bold
-                        )
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(
+                                text = if (selectedGenres.size >= 3) "Personalize My Music (${selectedGenres.size})" else "Select at least 3",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(onClick = { mode = AuthMode.SIGN_UP }) {
+                        Text("Quay lại chỉnh sửa thông tin", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

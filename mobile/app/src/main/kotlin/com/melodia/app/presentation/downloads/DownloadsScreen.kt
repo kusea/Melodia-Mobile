@@ -20,9 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.melodia.app.R
+import com.melodia.app.data.local.downloads.DownloadGuardPolicy
+import com.melodia.app.domain.model.DownloadStatus
 import com.melodia.app.domain.model.DownloadTask
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.StorageInfo
@@ -69,14 +75,21 @@ fun DownloadsScreen(
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
     onShuffleAll: () -> Unit,
+    onDeleteDownload: (String) -> Unit = {},
+    onCancelTask: (String) -> Unit = {},
+    onRetryDownload: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf("All") }
-    val filters = listOf("All (${downloadedSongs.size})", "Playlists (12)", "Albums (8)", "Lossless FLAC")
+    val lowStorage = storageInfo.freeBytes > 0L && !DownloadGuardPolicy.hasSufficientStorage(storageInfo.freeBytes)
+    val totalBytes = (storageInfo.melodiaUsedBytes + storageInfo.otherUsedBytes + storageInfo.freeBytes).coerceAtLeast(1L)
+    val melodiaWeight = (storageInfo.melodiaUsedBytes.toFloat() / totalBytes).coerceAtLeast(0.02f)
+    val otherWeight = (storageInfo.otherUsedBytes.toFloat() / totalBytes).coerceAtLeast(0.02f)
+    val freeWeight = (storageInfo.freeBytes.toFloat() / totalBytes).coerceAtLeast(0.02f)
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = DarkBackground
+        color = MaterialTheme.colorScheme.background
     ) {
         LazyColumn(
             modifier = Modifier
@@ -106,7 +119,7 @@ fun DownloadsScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Row(
                             modifier = Modifier
@@ -125,7 +138,7 @@ fun DownloadsScreen(
                                 Text(
                                     text = stringResource(R.string.offline_mode_ready),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = stringResource(R.string.all_cached_ready),
@@ -142,7 +155,7 @@ fun DownloadsScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -152,10 +165,10 @@ fun DownloadsScreen(
                                 Text(
                                     text = stringResource(R.string.device_storage),
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Wi-Fi only",
+                                    text = if (storageInfo.isWifiOnly) "Wi-Fi only" else "Wi-Fi & Cellular",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = CyanAccent
                                 )
@@ -171,17 +184,17 @@ fun DownloadsScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .weight(0.15f)
+                                        .weight(melodiaWeight)
                                         .background(NeonViolet)
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .weight(0.35f)
+                                        .weight(otherWeight)
                                         .background(DeepVioletSeed)
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .weight(0.5f)
+                                        .weight(freeWeight)
                                         .background(Color(0xFF333042))
                                 )
                             }
@@ -192,20 +205,37 @@ fun DownloadsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Melodia (5.4 GB)",
+                                    text = "Melodia (${formatBytes(storageInfo.melodiaUsedBytes)})",
                                     fontSize = 11.sp,
                                     color = NeonViolet
                                 )
                                 Text(
-                                    text = "Other (42 GB)",
+                                    text = "Other (${formatBytes(storageInfo.otherUsedBytes)})",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "Free (80.6 GB)",
+                                    text = "Free (${formatBytes(storageInfo.freeBytes)})",
                                     fontSize = 11.sp,
                                     color = Color(0xFF71717A)
                                 )
+                            }
+                            if (lowStorage) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = "Low storage",
+                                        tint = HiResGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Low storage: under 200 MB free. Free space before downloading.",
+                                        fontSize = 11.sp,
+                                        color = HiResGold
+                                    )
+                                }
                             }
                         }
                     }
@@ -232,27 +262,53 @@ fun DownloadsScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = task.title,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "${task.progressPercent}%",
-                                    color = CyanAccent,
+                                    text = if (task.status == DownloadStatus.FAILED) "Failed" else "${task.progressPercent}%",
+                                    color = if (task.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else CyanAccent,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 )
+                                if (task.status == DownloadStatus.FAILED) {
+                                    IconButton(
+                                        onClick = { onRetryDownload(task.songId) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = "Retry download",
+                                            tint = NeonViolet,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onCancelTask(task.songId) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Cancel download",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                             Text(
-                                text = "${task.artist} • ${task.speedMbPerSec} MB/s",
+                                text = "${task.artist} • ${task.status.name}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -283,7 +339,7 @@ fun DownloadsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "DOWNLOADED SONGS",
+                        text = "DOWNLOADED SONGS (${downloadedSongs.size})",
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
@@ -292,6 +348,7 @@ fun DownloadsScreen(
                     )
                     Button(
                         onClick = onShuffleAll,
+                        enabled = downloadedSongs.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
                         shape = RoundedCornerShape(20.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
@@ -307,14 +364,57 @@ fun DownloadsScreen(
                 }
             }
 
-            // Downloaded Songs List
-            items(downloadedSongs) { song ->
-                SongItemRow(
-                    song = song,
-                    onSongClick = { onSongClick(song) },
-                    onMoreClick = { onSongMoreClick(song) }
-                )
+            if (downloadedSongs.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Nothing downloaded yet",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Tap the menu on any song to save an AES-256 encrypted copy for airplane mode.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                // Downloaded Songs List
+                items(downloadedSongs) { song ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            SongItemRow(
+                                song = song,
+                                onSongClick = { onSongClick(song) },
+                                onMoreClick = { onSongMoreClick(song) }
+                            )
+                        }
+                        IconButton(onClick = { onDeleteDownload(song.id) }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Remove download",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) "%.1f GB".format(mb / 1024.0) else "%.1f MB".format(mb)
 }

@@ -1,75 +1,141 @@
 package com.melodia.app.data.repository
 
-import com.melodia.app.data.remote.api.MelodiaRemoteDataSource
-import com.melodia.app.data.remote.mock.MockDataProvider
+import com.melodia.app.data.remote.firebase.CatalogDataSource
+import com.melodia.app.data.remote.firebase.FirestoreCatalogDataSource
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.AuthRepository
 import com.melodia.app.domain.repository.CatalogRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CatalogRepositoryImpl(
-    private val remoteDataSource: MelodiaRemoteDataSource = MelodiaRemoteDataSource()
+    private val catalogDataSource: CatalogDataSource = FirestoreCatalogDataSource(),
+    private val authRepository: AuthRepository,
+    private val downloadedSongIdsFlow: Flow<Set<String>> = flowOf(emptySet())
 ) : CatalogRepository {
 
-    private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val favoriteIdsFlow: Flow<Set<String>> = authRepository.getCurrentUser()
+        .flatMapLatest { user ->
+            if (user == null || user.isGuest) flowOf(emptySet())
+            else catalogDataSource.observeFavoriteIds(user.id)
+        }
 
-    private val songsFlow = MutableStateFlow(MockDataProvider.songs)
-    private val artistsFlow = MutableStateFlow(MockDataProvider.artists)
-    private val albumsFlow = MutableStateFlow(MockDataProvider.albums)
-    private val playlistsFlow = MutableStateFlow(MockDataProvider.playlists)
-    private val playHistoryFlow = MutableStateFlow<List<Song>>(MockDataProvider.songs.take(5))
-
-    init {
-        // Sync with backend if reachable, otherwise keep mock data seamlessly
-        repositoryScope.launch {
-            val result = remoteDataSource.getHome()
-            result.onSuccess { (remoteSongs, remoteArtists, remotePlaylists) ->
-                if (remoteSongs.isNotEmpty()) songsFlow.value = remoteSongs
-                if (remoteArtists.isNotEmpty()) artistsFlow.value = remoteArtists
-                if (remotePlaylists.isNotEmpty()) playlistsFlow.value = remotePlaylists
-            }
+    private val songsFlow: Flow<List<Song>> = combine(
+        catalogDataSource.observeSongs(),
+        favoriteIdsFlow,
+        downloadedSongIdsFlow
+    ) { songs, favIds, downloadedIds ->
+        songs.map { song ->
+            song.copy(
+                isFavorite = favIds.contains(song.id),
+                isDownloaded = downloadedIds.contains(song.id)
+            )
         }
     }
 
-    override fun getQuickPicks(): Flow<List<Song>> = songsFlow.map { it.take(6) }
+    private val albumsFlow: Flow<List<Album>> = combine(
+        catalogDataSource.observeAlbums(),
+        songsFlow
+    ) { albums, songs ->
+        albums.map { album ->
+            val albumSongs = songs.filter { it.albumId == album.id }
+            album.copy(
+                songs = if (albumSongs.isNotEmpty()) albumSongs else album.songs,
+                trackCount = if (albumSongs.isNotEmpty()) albumSongs.size else album.trackCount
+            )
+        }
+    }
 
-    override fun getJumpBackIn(): Flow<List<Song>> = songsFlow.map { it.drop(2).take(4) }
+    private val artistsFlow: Flow<List<Artist>> = combine(
+        catalogDataSource.observeArtists(),
+        songsFlow,
+        albumsFlow
+    ) { artists, songs, albums ->
+        artists.map { artist ->
+            val artistSongs = songs.filter { it.artistId == artist.id }
+            val artistAlbums = albums.filter { it.artistId == artist.id }
+            artist.copy(
+                topSongs = if (artistSongs.isNotEmpty()) artistSongs else artist.topSongs,
+                albums = if (artistAlbums.isNotEmpty()) artistAlbums else artist.albums
+            )
+        }
+    }
 
-    override fun getPopularArtists(): Flow<List<Artist>> = artistsFlow.asStateFlow()
+    private val curatedPlaylistsFlow: Flow<List<Playlist>> = combine(
+        catalogDataSource.observeCuratedPlaylists(),
+        songsFlow
+    ) { playlists, songs ->
+        val byId = songs.associateBy { it.id }
+        playlists.map { pl ->
+            val hydrated = pl.songs.mapNotNull { byId[it.id] ?: it }
+            pl.copy(
+                songs = if (hydrated.isNotEmpty()) hydrated else songs.take(4),
+                songCount = if (hydrated.isNotEmpty()) hydrated.size else pl.songCount
+            )
+        }
+    }
 
-    override fun getCuratedMixes(): Flow<List<Playlist>> = playlistsFlow.asStateFlow()
+    private val historyFlow: Flow<List<Song>> = authRepository.getCurrentUser()
+        .flatMapLatest { user ->
+            if (user == null || user.isGuest) flowOf(emptyList())
+            else catalogDataSource.observeHistorySongIds(user.id)
+        }
+        .combine(songsFlow) { historyIds, songs ->
+            val byId = songs.associateBy { it.id }
+            historyIds.mapNotNull { byId[it] }
+        }
+
+    override fun getAllSongs(): Flow<List<Song>> = songsFlow
+
+    override fun getQuickPicks(): Flow<List<Song>> = songsFlow.map { it.take(10) }
+
+    override fun getJumpBackIn(): Flow<List<Song>> = songsFlow.map { list ->
+        if (list.size > 2) list.drop(2).take(6) else list
+    }
+
+    override fun getPopularArtists(): Flow<List<Artist>> = artistsFlow
+
+    override fun getCuratedMixes(): Flow<List<Playlist>> = curatedPlaylistsFlow
 
     override fun searchSongs(query: String): Flow<List<Song>> = songsFlow.map { list ->
-        if (query.isBlank()) emptyList()
+        val q = query.trim()
+        if (q.isBlank()) emptyList()
         else list.filter {
-            it.title.contains(query, ignoreCase = true) ||
-            it.artist.contains(query, ignoreCase = true) ||
-            it.album.contains(query, ignoreCase = true)
+            it.title.contains(q, ignoreCase = true) ||
+                it.artist.contains(q, ignoreCase = true) ||
+                it.album.contains(q, ignoreCase = true)
         }
     }
 
     override fun searchArtists(query: String): Flow<List<Artist>> = artistsFlow.map { list ->
-        if (query.isBlank()) emptyList()
-        else list.filter { it.name.contains(query, ignoreCase = true) }
+        val q = query.trim()
+        if (q.isBlank()) emptyList()
+        else list.filter { it.name.contains(q, ignoreCase = true) }
     }
 
     override fun searchAlbums(query: String): Flow<List<Album>> = albumsFlow.map { list ->
-        if (query.isBlank()) emptyList()
-        else list.filter { it.title.contains(query, ignoreCase = true) || it.artist.contains(query, ignoreCase = true) }
+        val q = query.trim()
+        if (q.isBlank()) emptyList()
+        else list.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.artist.contains(q, ignoreCase = true)
+        }
     }
 
-    override fun searchPlaylists(query: String): Flow<List<Playlist>> = playlistsFlow.map { list ->
-        if (query.isBlank()) emptyList()
-        else list.filter { it.name.contains(query, ignoreCase = true) }
+    override fun searchPlaylists(query: String): Flow<List<Playlist>> = curatedPlaylistsFlow.map { list ->
+        val q = query.trim()
+        if (q.isBlank()) emptyList()
+        else list.filter { it.name.contains(q, ignoreCase = true) }
     }
 
     override fun getSongById(id: String): Flow<Song?> = songsFlow.map { list ->
@@ -89,27 +155,18 @@ class CatalogRepositoryImpl(
     }
 
     override suspend fun toggleFavorite(songId: String) {
-        val current = songsFlow.value
-        var targetIsFavorite = false
-        val updated = current.map {
-            if (it.id == songId) {
-                targetIsFavorite = !it.isFavorite
-                it.copy(isFavorite = targetIsFavorite)
-            } else it
-        }
-        songsFlow.value = updated
-        repositoryScope.launch {
-            remoteDataSource.toggleFavorite(songId, targetIsFavorite)
-        }
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+
+        val currentlyFav = favoriteIdsFlow.first().contains(songId)
+        catalogDataSource.setFavorite(user.id, songId, !currentlyFav)
     }
 
-    override fun getListeningHistory(): Flow<List<Song>> = playHistoryFlow.asStateFlow()
+    override fun getListeningHistory(): Flow<List<Song>> = historyFlow
 
     override suspend fun recordPlayHistory(songId: String) {
-        val song = songsFlow.value.find { it.id == songId } ?: return
-        val currentHistory = playHistoryFlow.value.toMutableList()
-        currentHistory.removeAll { it.id == songId }
-        currentHistory.add(0, song)
-        playHistoryFlow.value = currentHistory
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+        catalogDataSource.appendHistory(user.id, songId)
     }
 }

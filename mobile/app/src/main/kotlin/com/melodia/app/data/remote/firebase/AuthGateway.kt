@@ -1,0 +1,200 @@
+package com.melodia.app.data.remote.firebase
+
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.melodia.app.domain.model.User
+import kotlinx.coroutines.tasks.await
+
+interface AuthGateway {
+    fun currentUserId(): String?
+    suspend fun signIn(email: String, password: String): Result<User>
+    suspend fun register(username: String, email: String, password: String): Result<User>
+    suspend fun signInAnonymously(): Result<User>
+    suspend fun fetchUserProfile(uid: String): User?
+    suspend fun savePreferredGenres(uid: String, genres: List<String>)
+    suspend fun signOut()
+}
+
+class FirebaseAuthGateway(
+    private val auth: FirebaseAuth = FirebaseProvider.auth,
+    private val firestore: FirebaseFirestore = FirebaseProvider.firestore
+) : AuthGateway {
+
+    override fun currentUserId(): String? = auth.currentUser?.uid
+
+    override suspend fun signIn(email: String, password: String): Result<User> {
+        return try {
+            val result = auth.signInWithEmailAndPassword(email.trim(), password).await()
+            val firebaseUser = result.user
+                ?: return Result.failure(IllegalStateException("Authentication failed."))
+            val profile = fetchUserProfile(firebaseUser.uid)
+                ?: User(
+                    id = firebaseUser.uid,
+                    email = firebaseUser.email ?: email.trim(),
+                    displayName = firebaseUser.displayName ?: email.substringBefore("@"),
+                    isGuest = false
+                )
+            Result.success(profile)
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            Result.failure(IllegalArgumentException("Email or password is incorrect"))
+        } catch (e: FirebaseAuthInvalidUserException) {
+            Result.failure(IllegalArgumentException("Email or password is incorrect"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun register(username: String, email: String, password: String): Result<User> {
+        return try {
+            val cleanEmail = email.trim()
+            val cleanName = username.trim().ifBlank { cleanEmail.substringBefore("@") }.take(100)
+            if (!Regex("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$").matches(cleanEmail)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid email address"))
+            }
+            if (cleanName.isBlank()) {
+                return Result.failure(IllegalArgumentException("Display name is required"))
+            }
+
+            val result = auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            val firebaseUser = result.user
+                ?: return Result.failure(IllegalStateException("Account creation failed."))
+
+            try {
+                val profileUpdate = UserProfileChangeRequest.Builder()
+                    .setDisplayName(cleanName)
+                    .build()
+                firebaseUser.updateProfile(profileUpdate).await()
+
+                val userDoc = mapOf(
+                    "email" to cleanEmail,
+                    "displayName" to cleanName,
+                    "role" to "user",
+                    "status" to "active",
+                    "preferredGenres" to emptyList<String>(),
+                    "avatarUrl" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                firestore.collection("users").document(firebaseUser.uid).set(userDoc).await()
+            } catch (e: Exception) {
+                runCatching { firebaseUser.delete().await() }
+                return Result.failure(e)
+            }
+
+            Result.success(
+                User(
+                    id = firebaseUser.uid,
+                    email = cleanEmail,
+                    displayName = cleanName,
+                    isGuest = false,
+                    role = "user"
+                )
+            )
+        } catch (e: FirebaseAuthUserCollisionException) {
+            Result.failure(IllegalStateException("Email already used"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun signInAnonymously(): Result<User> {
+        return try {
+            val result = auth.signInAnonymously().await()
+            val uid = result.user?.uid ?: "guest_local"
+            Result.success(
+                User(
+                    id = uid,
+                    email = "guest@melodia.local",
+                    displayName = "Guest Listener",
+                    isGuest = true,
+                    role = "user"
+                )
+            )
+        } catch (e: Exception) {
+            // Allow local offline guest preview even if network is unavailable on first open
+            Result.success(
+                User(
+                    id = "guest_offline",
+                    email = "guest@melodia.local",
+                    displayName = "Guest Listener",
+                    isGuest = true,
+                    role = "user"
+                )
+            )
+        }
+    }
+
+    override suspend fun fetchUserProfile(uid: String): User? {
+        val current = auth.currentUser
+        if (current != null && current.isAnonymous && current.uid == uid) {
+            return User(
+                id = uid,
+                email = "guest@melodia.local",
+                displayName = "Guest Listener",
+                isGuest = true,
+                role = "user"
+            )
+        }
+        return try {
+            val snapshot = firestore.collection("users").document(uid).get().await()
+            if (!snapshot.exists()) {
+                current?.let {
+                    User(
+                        id = uid,
+                        email = it.email.orEmpty(),
+                        displayName = it.displayName ?: it.email?.substringBefore("@") ?: "Listener",
+                        isGuest = it.isAnonymous
+                    )
+                }
+            } else {
+                val status = snapshot.getString("status") ?: "active"
+                if (status != "active") {
+                    auth.signOut()
+                    throw IllegalStateException("Account has been $status.")
+                }
+                val genres = (snapshot.get("preferredGenres") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: emptyList()
+                User(
+                    id = uid,
+                    email = snapshot.getString("email") ?: current?.email.orEmpty(),
+                    displayName = snapshot.getString("displayName") ?: current?.displayName ?: "Listener",
+                    avatarUrl = snapshot.getString("avatarUrl").orEmpty(),
+                    isGuest = false,
+                    role = snapshot.getString("role") ?: "user",
+                    preferredGenres = genres
+                )
+            }
+        } catch (e: IllegalStateException) {
+            throw e
+        } catch (_: Exception) {
+            current?.let {
+                User(
+                    id = uid,
+                    email = it.email.orEmpty(),
+                    displayName = it.displayName ?: "Listener",
+                    isGuest = it.isAnonymous
+                )
+            }
+        }
+    }
+
+    override suspend fun savePreferredGenres(uid: String, genres: List<String>) {
+        // Non-blocking write so offline/slow network updates local cache immediately without hanging UI
+        firestore.collection("users").document(uid).update(
+            mapOf(
+                "preferredGenres" to genres,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+    }
+
+    override suspend fun signOut() {
+        auth.signOut()
+    }
+}

@@ -1,0 +1,22 @@
+# IDE & Editor
+.vscode/
+.idea/
+*.iml
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Kotlin / Gradle / Android extras
+.kotlin/
+*.jks
+*.keystore
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# AI assistant local artifacts (tùy chọn)
+.github/modernize/
+docs/superpowers/

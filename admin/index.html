@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Melodia Admin Panel (SCR-15)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f0e17; color: #fffffe; margin: 0; padding: 24px; }
+    .container { max-width: 820px; margin: 0 auto; }
+    .card { background: #1b1929; border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+    h1, h2 { margin-top: 0; }
+    label { display: block; font-size: 13px; color: #a7a9be; margin-top: 10px; }
+    input, textarea { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #2e2b45; background: #12101c; color: #fff; margin-top: 4px; }
+    button { margin-top: 14px; padding: 10px 18px; border: 0; border-radius: 20px; background: #7f5af0; color: #fff; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #2cb67d; margin-left: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #2e2b45; font-size: 14px; }
+    .status { color: #2cb67d; margin-top: 10px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Melodia Admin Panel (Firebase + Cloudinary)</h1>
+    <div class="card">
+      <h2>1. Connect Firebase Web Config</h2>
+      <label>Firebase Config JSON (from Firebase Console -> Project Settings -> Web App)</label>
+      <textarea id="cfgInput" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
+      <button onclick="initFirebase()">Initialize Firebase</button>
+      <div id="connStatus" class="status"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Admin Sign-In</h2>
+      <label>Admin Email</label>
+      <input id="adminEmail" type="email" placeholder="admin@melodia.app" />
+      <label>Password</label>
+      <input id="adminPassword" type="password" />
+      <button onclick="signInAdmin()">Sign In</button>
+      <div id="authStatus" class="status"></div>
+    </div>
+
+    <div class="card">
+      <h2>3. Add Song (Cloudinary HTTPS URLs -> Firestore)</h2>
+      <label>Title</label>
+      <input id="songTitle" placeholder="Midnight City Drive" />
+      <label>Artist</label>
+      <input id="songArtist" placeholder="Aurora Waves" />
+      <label>Album</label>
+      <input id="songAlbum" placeholder="Neon Odyssey" />
+      <label>Duration (seconds)</label>
+      <input id="songDuration" type="number" value="210" />
+      <label>Cloudinary Audio URL (.mp3 / .m4a)</label>
+      <input id="songAudioUrl" placeholder="https://res.cloudinary.com/<cloud>/video/upload/...mp3" />
+      <label>Cloudinary Cover Image URL</label>
+      <input id="songCoverUrl" placeholder="https://res.cloudinary.com/<cloud>/image/upload/...jpg" />
+      <label>LRC Lyrics (optional)</label>
+      <textarea id="songLyrics" rows="3" placeholder="[00:00.00]Line 1"></textarea>
+      <button onclick="publishSong()">Publish Song</button>
+      <button class="secondary" onclick="loadSongs()">Refresh Catalog</button>
+      <div id="songStatus" class="status"></div>
+      <table>
+        <thead><tr><th>ID</th><th>Title</th><th>Artist</th><th>Duration</th></tr></thead>
+        <tbody id="songsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js";
+
+    let auth = null;
+    let db = null;
+
+    const savedCfg = localStorage.getItem("melodia_fb_cfg");
+    if (savedCfg) document.getElementById("cfgInput").value = savedCfg;
+
+    window.initFirebase = () => {
+      try {
+        const raw = document.getElementById("cfgInput").value.trim();
+        const cfg = JSON.parse(raw);
+        localStorage.setItem("melodia_fb_cfg", raw);
+        const app = initializeApp(cfg);
+        auth = getAuth(app);
+        db = getFirestore(app);
+        document.getElementById("connStatus").textContent = "Connected to project: " + cfg.projectId;
+      } catch (e) {
+        document.getElementById("connStatus").textContent = "Invalid JSON config: " + e.message;
+      }
+    };
+
+    window.signInAdmin = async () => {
+      if (!auth) return alert("Initialize Firebase first.");
+      try {
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("adminEmail").value.trim(),
+          document.getElementById("adminPassword").value
+        );
+        document.getElementById("authStatus").textContent = "Signed in as " + cred.user.email;
+        await window.loadSongs();
+      } catch (e) {
+        document.getElementById("authStatus").textContent = "Auth error: " + e.message;
+      }
+    };
+
+    window.publishSong = async () => {
+      if (!db) return alert("Initialize Firebase first.");
+      const title = document.getElementById("songTitle").value.trim();
+      const artist = document.getElementById("songArtist").value.trim();
+      const album = document.getElementById("songAlbum").value.trim() || "Single";
+      const durationSec = parseInt(document.getElementById("songDuration").value, 10) || 0;
+      const audioUrl = document.getElementById("songAudioUrl").value.trim();
+      const coverUrl = document.getElementById("songCoverUrl").value.trim();
+      const lyrics = document.getElementById("songLyrics").value.trim() || null;
+
+      if (!title || !artist || durationSec <= 0 || !audioUrl.startsWith("http")) {
+        document.getElementById("songStatus").textContent = "Provide valid title, artist, duration > 0, and https audio URL.";
+        return;
+      }
+
+      const id = "s_" + Date.now().toString(36);
+      try {
+        await setDoc(doc(db, "songs", id), {
+          title,
+          artist,
+          artistId: "art_" + artist.toLowerCase().replace(/\s+/g, "_"),
+          album,
+          albumId: "alb_" + album.toLowerCase().replace(/\s+/g, "_"),
+          durationSec,
+          audioUrl,
+          coverUrl,
+          isLossless: false,
+          bitrateKbps: 320,
+          lyrics,
+          playCount: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        document.getElementById("songStatus").textContent = "Published song " + id;
+        await window.loadSongs();
+      } catch (e) {
+        document.getElementById("songStatus").textContent = "Publish failed (requires admin role): " + e.message;
+      }
+    };
+
+    window.loadSongs = async () => {
+      if (!db) return;
+      const snap = await getDocs(collection(db, "songs"));
+      const tbody = document.getElementById("songsBody");
+      tbody.innerHTML = "";
+      snap.forEach((d) => {
+        const s = d.data();
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${d.id}</td><td>${s.title}</td><td>${s.artist}</td><td>${s.durationSec}s</td>`;
+        tbody.appendChild(tr);
+      });
+    };
+  </script>
+</body>
+</html>

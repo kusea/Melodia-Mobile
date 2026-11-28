@@ -20,6 +20,7 @@ data class User(
     val displayName: String,
     val avatarUrl: String = "",
     val isGuest: Boolean = false,
+    val role: String = "user",
     val preferredGenres: List<String> = emptyList()
 )
 

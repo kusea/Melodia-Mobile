@@ -1,0 +1,156 @@
+package com.melodia.app.data.remote.firebase
+
+import com.melodia.app.domain.model.Album
+import com.melodia.app.domain.model.Song
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FirestoreMappersTest {
+
+    @Test
+    fun songFromMap_mapsFieldsAndLongNumbersCorrectly() {
+        val data = mapOf<String, Any?>(
+            "title" to "Midnight Echoes",
+            "artist" to "Aurora Waves",
+            "artistId" to "a_01",
+            "album" to "Neon Odyssey",
+            "albumId" to "al_01",
+            "durationSec" to 222L,
+            "audioUrl" to "https://res.cloudinary.com/demo/video/upload/midnight.mp3",
+            "coverUrl" to "https://res.cloudinary.com/demo/image/upload/midnight.jpg",
+            "isLossless" to false,
+            "bitrateKbps" to 320L,
+            "lyrics" to "[00:00.00]Line 1",
+            "playCount" to 18419204L
+        )
+
+        val song = FirestoreMappers.songFromMap(
+            id = "s_01",
+            data = data,
+            isFavorite = true,
+            isDownloaded = true
+        )
+
+        assertEquals("s_01", song.id)
+        assertEquals("Midnight Echoes", song.title)
+        assertEquals("Aurora Waves", song.artist)
+        assertEquals(222, song.durationSec)
+        assertEquals(320, song.bitrateKbps)
+        assertFalse(song.isLossless)
+        assertTrue(song.isFavorite)
+        assertTrue(song.isDownloaded)
+        assertEquals("[00:00.00]Line 1", song.lyrics)
+        assertEquals(18419204L, song.playCount)
+    }
+
+    @Test
+    fun songFromMap_handlesMissingOptionalFieldsWithSensibleDefaults() {
+        val data = mapOf<String, Any?>(
+            "title" to "Minimal Track",
+            "audioUrl" to "https://res.cloudinary.com/demo/video/upload/min.mp3"
+        )
+
+        val song = FirestoreMappers.songFromMap(
+            id = "s_min",
+            data = data,
+            isFavorite = false,
+            isDownloaded = false
+        )
+
+        assertEquals("s_min", song.id)
+        assertEquals("Minimal Track", song.title)
+        assertEquals("Unknown Artist", song.artist)
+        assertEquals(0, song.durationSec)
+        assertEquals(320, song.bitrateKbps)
+        assertNull(song.lyrics)
+        assertEquals(0L, song.playCount)
+    }
+
+    @Test
+    fun artistAndAlbumFromMap_resolveNestedSongsAndAlbums() {
+        val s1 = Song(
+            id = "s_01",
+            title = "Track 1",
+            artist = "Aurora Waves",
+            artistId = "a_01",
+            album = "Neon Odyssey",
+            albumId = "al_01",
+            durationSec = 200,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/t1.mp3",
+            coverUrl = "https://res.cloudinary.com/demo/image/upload/t1.jpg"
+        )
+
+        val album = FirestoreMappers.albumFromMap(
+            id = "al_01",
+            data = mapOf(
+                "title" to "Neon Odyssey",
+                "artist" to "Aurora Waves",
+                "artistId" to "a_01",
+                "coverUrl" to "https://res.cloudinary.com/demo/image/upload/al.jpg",
+                "releaseYear" to 2024L,
+                "trackCount" to 1L,
+                "durationSec" to 200L,
+                "recordLabel" to "Melodia Records"
+            ),
+            songs = listOf(s1)
+        )
+
+        val artist = FirestoreMappers.artistFromMap(
+            id = "a_01",
+            data = mapOf(
+                "name" to "Aurora Waves",
+                "bio" to "Synthwave duo",
+                "imageUrl" to "https://res.cloudinary.com/demo/image/upload/art.jpg",
+                "monthlyListeners" to "1.2M",
+                "isVerified" to true
+            ),
+            topSongs = listOf(s1),
+            albums = listOf(album)
+        )
+
+        assertEquals(2024, album.releaseYear)
+        assertEquals(1, album.songs.size)
+        assertEquals("Aurora Waves", artist.name)
+        assertEquals(1, artist.topSongs.size)
+        assertEquals(1, artist.albums.size)
+    }
+
+    @Test
+    fun playlistFromMap_resolvesKnownSongIdsAndIgnoresUnknownIds() {
+        val s1 = Song(
+            id = "s_01",
+            title = "Track 1",
+            artist = "Aurora Waves",
+            artistId = "a_01",
+            album = "Neon Odyssey",
+            albumId = "al_01",
+            durationSec = 180,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/t1.mp3",
+            coverUrl = "https://res.cloudinary.com/demo/image/upload/t1.jpg"
+        )
+        val s2 = s1.copy(id = "s_02", title = "Track 2", durationSec = 120)
+
+        val playlist = FirestoreMappers.playlistFromMap(
+            id = "pl_01",
+            data = mapOf(
+                "name" to "Late Night",
+                "description" to "Drive mix",
+                "coverUrl" to "https://res.cloudinary.com/demo/image/upload/pl.jpg",
+                "creatorName" to "Linh",
+                "isPublic" to false,
+                "songIds" to listOf("s_01", "missing_song", "s_02")
+            ),
+            allSongs = mapOf("s_01" to s1, "s_02" to s2)
+        )
+
+        assertEquals("pl_01", playlist.id)
+        assertEquals("Late Night", playlist.name)
+        assertFalse(playlist.isPublic)
+        assertEquals(2, playlist.songCount)
+        assertEquals(300, playlist.durationSec)
+        assertEquals(listOf("s_01", "s_02"), playlist.songs.map { it.id })
+    }
+}

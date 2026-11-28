@@ -57,8 +57,13 @@ object AesCipherManager {
 
     fun getDecryptStream(inputStream: InputStream): InputStream {
         val iv = ByteArray(IV_LENGTH)
-        val read = inputStream.read(iv)
-        if (read < IV_LENGTH) {
+        var offset = 0
+        while (offset < IV_LENGTH) {
+            val read = inputStream.read(iv, offset, IV_LENGTH - offset)
+            if (read == -1) break
+            offset += read
+        }
+        if (offset < IV_LENGTH) {
             throw IllegalArgumentException("Invalid encrypted audio stream: missing IV")
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)

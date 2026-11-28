@@ -1,9 +1,13 @@
 package com.melodia.app.di
 
 import android.content.Context
+import com.melodia.app.data.local.downloads.LocalDownloadStore
 import com.melodia.app.data.local.preferences.SettingsDataStore
 import com.melodia.app.data.local.security.TokenStore
-import com.melodia.app.data.remote.api.MelodiaApiClient
+import com.melodia.app.data.remote.firebase.FirebaseAuthGateway
+import com.melodia.app.data.remote.firebase.FirebaseProvider
+import com.melodia.app.data.remote.firebase.FirestoreCatalogDataSource
+import com.melodia.app.data.remote.firebase.FirestorePlaylistDataSource
 import com.melodia.app.data.repository.AuthRepositoryImpl
 import com.melodia.app.data.repository.CatalogRepositoryImpl
 import com.melodia.app.data.repository.DownloadRepositoryImpl
@@ -14,10 +18,13 @@ import com.melodia.app.domain.repository.CatalogRepository
 import com.melodia.app.domain.repository.DownloadRepository
 import com.melodia.app.domain.repository.PlayerRepository
 import com.melodia.app.domain.repository.PlaylistRepository
+import kotlinx.coroutines.flow.map
+import java.io.File
 
 interface AppContainer {
     val tokenStore: TokenStore
     val settingsDataStore: SettingsDataStore
+    val localDownloadStore: LocalDownloadStore
     val catalogRepository: CatalogRepository
     val playlistRepository: PlaylistRepository
     val authRepository: AuthRepository
@@ -26,15 +33,48 @@ interface AppContainer {
 }
 
 class DefaultAppContainer(private val context: Context) : AppContainer {
-    override val tokenStore: TokenStore by lazy {
-        TokenStore(context).also {
-            MelodiaApiClient.initialize(it)
-        }
-    }
+    override val tokenStore: TokenStore by lazy { TokenStore(context) }
     override val settingsDataStore: SettingsDataStore by lazy { SettingsDataStore(context) }
-    override val catalogRepository: CatalogRepository by lazy { CatalogRepositoryImpl() }
-    override val playlistRepository: PlaylistRepository by lazy { PlaylistRepositoryImpl() }
-    override val authRepository: AuthRepository by lazy { AuthRepositoryImpl(tokenStore) }
-    override val downloadRepository: DownloadRepository by lazy { DownloadRepositoryImpl(context) }
-    override val playerRepository: PlayerRepository by lazy { PlayerRepositoryImpl(context, authRepository) }
+    override val localDownloadStore: LocalDownloadStore by lazy {
+        LocalDownloadStore.getInstance(File(context.filesDir, "melodia_downloads"))
+    }
+    override val catalogRepository: CatalogRepository by lazy {
+        CatalogRepositoryImpl(
+            catalogDataSource = FirestoreCatalogDataSource(FirebaseProvider.firestore),
+            authRepository = authRepository,
+            downloadedSongIdsFlow = localDownloadStore.recordsFlow.map { records ->
+                records.map { it.songId }.toSet()
+            }
+        )
+    }
+    override val playlistRepository: PlaylistRepository by lazy {
+        PlaylistRepositoryImpl(
+            playlistDataSource = FirestorePlaylistDataSource(FirebaseProvider.firestore),
+            authRepository = authRepository,
+            catalogRepository = catalogRepository
+        )
+    }
+    override val authRepository: AuthRepository by lazy {
+        AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = FirebaseAuthGateway(FirebaseProvider.auth, FirebaseProvider.firestore)
+        )
+    }
+    override val downloadRepository: DownloadRepository by lazy {
+        DownloadRepositoryImpl(
+            context = context,
+            localDownloadStore = localDownloadStore,
+            settingsDataStore = settingsDataStore,
+            authRepository = authRepository,
+            catalogRepository = catalogRepository
+        )
+    }
+    override val playerRepository: PlayerRepository by lazy {
+        PlayerRepositoryImpl(
+            context = context,
+            authRepository = authRepository,
+            catalogRepository = catalogRepository,
+            resolveLocalEncryptedPath = localDownloadStore::getLocalFilePath
+        )
+    }
 }

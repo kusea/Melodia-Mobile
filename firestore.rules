@@ -1,0 +1,454 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: songs
+    // Document ID: {songId}
+    // Fields:
+    //   - title: string (required, 1..200 chars)
+    //   - artist: string (required, 1..200 chars)
+    //   - artistId: string (required, 0..100 chars)
+    //   - album: string (required, 0..200 chars)
+    //   - albumId: string (required, 0..100 chars)
+    //   - durationSec: int (required, 0..86400)
+    //   - audioUrl: string (required, valid http/https URL, <= 2048 chars)
+    //   - coverUrl: string (required, empty or valid http/https URL, <= 2048 chars)
+    //   - isLossless: bool (required)
+    //   - bitrateKbps: int (required, 0..10000)
+    //   - lyrics: string | null (optional, <= 20000 chars)
+    //   - playCount: int (required, >= 0)
+    //   - createdAt: timestamp (optional, immutable if set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // Collection: artists
+    // Document ID: {artistId}
+    // Fields:
+    //   - name: string (required, 1..200 chars)
+    //   - bio: string (required, 0..5000 chars)
+    //   - imageUrl: string (required, empty or valid http/https URL, <= 2048 chars)
+    //   - monthlyListeners: string (required, 0..50 chars)
+    //   - isVerified: bool (required)
+    //   - createdAt: timestamp (optional, immutable if set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // Collection: albums
+    // Document ID: {albumId}
+    // Fields:
+    //   - title: string (required, 1..200 chars)
+    //   - artist: string (required, 1..200 chars)
+    //   - artistId: string (required, 0..100 chars)
+    //   - coverUrl: string (required, empty or valid http/https URL, <= 2048 chars)
+    //   - releaseYear: int (required, 1900..2100)
+    //   - trackCount: int (required, 0..1000)
+    //   - durationSec: int (required, 0..604800)
+    //   - recordLabel: string (required, 0..200 chars)
+    //   - createdAt: timestamp (optional, immutable if set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // Collection: curatedPlaylists
+    // Document ID: {playlistId}
+    // Fields:
+    //   - name: string (required, 1..100 chars)
+    //   - description: string (required, 0..1000 chars)
+    //   - coverUrl: string (required, empty or valid http/https URL, <= 2048 chars)
+    //   - creatorName: string (required, 1..100 chars)
+    //   - isPublic: bool (required)
+    //   - songIds: list (required, <= 500 items)
+    //   - isCollaborative: bool (optional)
+    //   - isAutoSync: bool (optional)
+    //   - createdAt: timestamp (optional, immutable if set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // Collection: users
+    // Document ID: {uid} (matches Firebase Auth UID)
+    // Fields:
+    //   - email: string (required, valid email, <= 254 chars, immutable)
+    //   - displayName: string (required, 1..100 chars)
+    //   - role: string (required, 'user' | 'admin'; 'user' on self-create; admin-only update)
+    //   - status: string (required, 'active' | 'suspended' | 'deactivated'; 'active' on self-create; admin-only update)
+    //   - preferredGenres: list (required, <= 30 items)
+    //   - avatarUrl: string | null (optional, empty or valid http/https URL, <= 2048 chars)
+    //   - createdAt: timestamp (optional, immutable if set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // Subcollection: users/{uid}/playlists/{playlistId}
+    // Fields:
+    //   - name: string (required, 1..100 chars)
+    //   - description: string (required, 0..1000 chars)
+    //   - isPublic: bool (required)
+    //   - songIds: list (required, <= 500 items)
+    //   - coverUrl: string | null (optional, empty or valid http/https URL, <= 2048 chars)
+    //   - creatorName: string | null (optional, 0..100 chars)
+    //   - isCollaborative: bool (optional)
+    //   - isAutoSync: bool (optional)
+    //   - createdAt: timestamp (optional, immutable if set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // Subcollection: users/{uid}/favorites/{songId}
+    // Fields:
+    //   - songId: string (required, == document ID, 1..100 chars)
+    //   - likedAt: timestamp (required)
+    //
+    // Subcollection: users/{uid}/history/{historyId}
+    // Fields:
+    //   - songId: string (required, 1..100 chars)
+    //   - playedAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isNonAnonymous() {
+      return isAuthenticated() &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isNonAnonymousOwner(userId) {
+      return isNonAnonymous() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isNonAnonymous() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isActiveUserIfPresent(userId) {
+      return !exists(/databases/$(database)/documents/users/$(userId)) ||
+        get(/databases/$(database)/documents/users/$(userId)).data.get('status', 'active') == 'active';
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStringWithLength(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isEmptyOrValidUrl(url) {
+      return url is string && (url == '' || isValidUrl(url));
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isStringWithLength(data[field], minLen, maxLen);
+    }
+
+    function isValidNullableEmptyOrUrl(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isEmptyOrValidUrl(data[field]);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidSong(data) {
+      return hasRequiredFields([
+          'title', 'artist', 'artistId', 'album', 'albumId',
+          'durationSec', 'audioUrl', 'coverUrl', 'isLossless',
+          'bitrateKbps', 'playCount'
+        ]) &&
+        hasOnlyAllowedFields([
+          'title', 'artist', 'artistId', 'album', 'albumId',
+          'durationSec', 'audioUrl', 'coverUrl', 'isLossless',
+          'bitrateKbps', 'lyrics', 'playCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isStringWithLength(data.title, 1, 200) &&
+        isStringWithLength(data.artist, 1, 200) &&
+        isStringWithLength(data.artistId, 0, 100) &&
+        isStringWithLength(data.album, 0, 200) &&
+        isStringWithLength(data.albumId, 0, 100) &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400 &&
+        isValidUrl(data.audioUrl) &&
+        isEmptyOrValidUrl(data.coverUrl) &&
+        data.isLossless is bool &&
+        data.bitrateKbps is int && data.bitrateKbps >= 0 && data.bitrateKbps <= 10000 &&
+        isValidNullableString(data, 'lyrics', 0, 20000) &&
+        data.playCount is int && data.playCount >= 0 &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidArtist(data) {
+      return hasRequiredFields([
+          'name', 'bio', 'imageUrl', 'monthlyListeners', 'isVerified'
+        ]) &&
+        hasOnlyAllowedFields([
+          'name', 'bio', 'imageUrl', 'monthlyListeners', 'isVerified',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isStringWithLength(data.name, 1, 200) &&
+        isStringWithLength(data.bio, 0, 5000) &&
+        isEmptyOrValidUrl(data.imageUrl) &&
+        isStringWithLength(data.monthlyListeners, 0, 50) &&
+        data.isVerified is bool &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidAlbum(data) {
+      return hasRequiredFields([
+          'title', 'artist', 'artistId', 'coverUrl',
+          'releaseYear', 'trackCount', 'durationSec', 'recordLabel'
+        ]) &&
+        hasOnlyAllowedFields([
+          'title', 'artist', 'artistId', 'coverUrl',
+          'releaseYear', 'trackCount', 'durationSec', 'recordLabel',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isStringWithLength(data.title, 1, 200) &&
+        isStringWithLength(data.artist, 1, 200) &&
+        isStringWithLength(data.artistId, 0, 100) &&
+        isEmptyOrValidUrl(data.coverUrl) &&
+        data.releaseYear is int && data.releaseYear >= 1900 && data.releaseYear <= 2100 &&
+        data.trackCount is int && data.trackCount >= 0 && data.trackCount <= 1000 &&
+        data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 604800 &&
+        isStringWithLength(data.recordLabel, 0, 200) &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCuratedPlaylist(data) {
+      return hasRequiredFields([
+          'name', 'description', 'coverUrl', 'creatorName', 'isPublic', 'songIds'
+        ]) &&
+        hasOnlyAllowedFields([
+          'name', 'description', 'coverUrl', 'creatorName', 'isPublic',
+          'songIds', 'isCollaborative', 'isAutoSync', 'createdAt', 'updatedAt'
+        ]) &&
+        isStringWithLength(data.name, 1, 100) &&
+        isStringWithLength(data.description, 0, 1000) &&
+        isEmptyOrValidUrl(data.coverUrl) &&
+        isStringWithLength(data.creatorName, 1, 100) &&
+        data.isPublic is bool &&
+        isValidList(data.songIds, 500) &&
+        isValidOptionalBool(data, 'isCollaborative') &&
+        isValidOptionalBool(data, 'isAutoSync') &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidUser(data) {
+      return hasRequiredFields([
+          'email', 'displayName', 'role', 'status', 'preferredGenres'
+        ]) &&
+        hasOnlyAllowedFields([
+          'email', 'displayName', 'role', 'status', 'preferredGenres',
+          'avatarUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidEmail(data.email) &&
+        isStringWithLength(data.displayName, 1, 100) &&
+        data.role in ['user', 'admin'] &&
+        data.status in ['active', 'suspended', 'deactivated'] &&
+        isValidList(data.preferredGenres, 30) &&
+        isValidNullableEmptyOrUrl(data, 'avatarUrl') &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidUserPlaylist(data) {
+      return hasRequiredFields(['name', 'description', 'isPublic', 'songIds']) &&
+        hasOnlyAllowedFields([
+          'name', 'description', 'coverUrl', 'creatorName', 'isPublic',
+          'isCollaborative', 'isAutoSync', 'songIds', 'createdAt', 'updatedAt'
+        ]) &&
+        isStringWithLength(data.name, 1, 100) &&
+        isStringWithLength(data.description, 0, 1000) &&
+        isValidNullableEmptyOrUrl(data, 'coverUrl') &&
+        isValidNullableString(data, 'creatorName', 0, 100) &&
+        data.isPublic is bool &&
+        isValidOptionalBool(data, 'isCollaborative') &&
+        isValidOptionalBool(data, 'isAutoSync') &&
+        isValidList(data.songIds, 500) &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidFavorite(data, docSongId) {
+      return hasRequiredFields(['songId', 'likedAt']) &&
+        hasOnlyAllowedFields(['songId', 'likedAt']) &&
+        isStringWithLength(data.songId, 1, 100) &&
+        data.songId == docSongId &&
+        data.likedAt is timestamp;
+    }
+
+    function isValidHistoryEntry(data) {
+      return hasRequiredFields(['songId', 'playedAt']) &&
+        hasOnlyAllowedFields(['songId', 'playedAt']) &&
+        isStringWithLength(data.songId, 1, 100) &&
+        data.playedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public catalog collections: readable by anyone (guests & signed-in users),
+    // writes strictly restricted to verified non-anonymous admin users.
+    match /songs/{songId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidSong(request.resource.data);
+      allow update: if isAdmin() && isValidSong(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    match /artists/{artistId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidArtist(request.resource.data);
+      allow update: if isAdmin() && isValidArtist(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    match /albums/{albumId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidAlbum(request.resource.data);
+      allow update: if isAdmin() && isValidAlbum(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    match /curatedPlaylists/{playlistId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidCuratedPlaylist(request.resource.data);
+      allow update: if isAdmin() && isValidCuratedPlaylist(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // User profile documents (PII protected: owner or admin only)
+    match /users/{uid} {
+      allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+
+      allow create: if isNonAnonymousOwner(uid) &&
+        isValidUser(request.resource.data) &&
+        request.resource.data.role == 'user' &&
+        request.resource.data.status == 'active';
+
+      allow update: if isValidUser(request.resource.data) && (
+        (
+          isNonAnonymousOwner(uid) &&
+          resource.data.get('status', 'active') == 'active' &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['displayName', 'avatarUrl', 'preferredGenres', 'updatedAt']) &&
+          areImmutableFieldsUnchanged(['role', 'status', 'email', 'createdAt'])
+        ) ||
+        (
+          isAdmin() &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'role', 'updatedAt']) &&
+          areImmutableFieldsUnchanged(['email', 'createdAt'])
+        )
+      );
+
+      allow delete: if false;
+
+      // User-owned playlists (non-anonymous authenticated owner only)
+      match /playlists/{playlistId} {
+        allow read: if isNonAnonymousOwner(uid);
+        allow create: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidUserPlaylist(request.resource.data);
+        allow update: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidUserPlaylist(request.resource.data) &&
+          (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+        allow delete: if isNonAnonymousOwner(uid) && isActiveUserIfPresent(uid);
+      }
+
+      // User-owned favorites (non-anonymous authenticated owner only)
+      match /favorites/{songId} {
+        allow read: if isNonAnonymousOwner(uid);
+        allow create: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidFavorite(request.resource.data, songId);
+        allow update: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidFavorite(request.resource.data, songId) &&
+          areImmutableFieldsUnchanged(['songId']);
+        allow delete: if isNonAnonymousOwner(uid) && isActiveUserIfPresent(uid);
+      }
+
+      // User-owned listening history (non-anonymous authenticated owner only)
+      match /history/{historyId} {
+        allow read: if isNonAnonymousOwner(uid);
+        allow create: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidHistoryEntry(request.resource.data);
+        allow update: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidHistoryEntry(request.resource.data);
+        allow delete: if isNonAnonymousOwner(uid) && isActiveUserIfPresent(uid);
+      }
+    }
+
+    // Default deny catch-all for any unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

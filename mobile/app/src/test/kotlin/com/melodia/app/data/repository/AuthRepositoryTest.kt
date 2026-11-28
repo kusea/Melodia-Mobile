@@ -1,6 +1,8 @@
 package com.melodia.app.data.repository
 
 import com.melodia.app.data.local.security.MemoryTokenStore
+import com.melodia.app.data.remote.firebase.AuthGateway
+import com.melodia.app.domain.model.User
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -11,66 +13,158 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+private class FakeAuthGateway : AuthGateway {
+    var signedInUser: User? = null
+    var nextSignInResult: Result<User>? = null
+    var nextRegisterResult: Result<User>? = null
+    var nextGuestResult: Result<User>? = null
+    var signInCalled = false
+    var registerCalled = false
+    var savedGenres: Pair<String, List<String>>? = null
+
+    override fun currentUserId(): String? = signedInUser?.id
+
+    override suspend fun signIn(email: String, password: String): Result<User> {
+        signInCalled = true
+        return nextSignInResult ?: Result.success(
+            User(
+                id = "uid_1",
+                email = email,
+                displayName = email.substringBefore("@"),
+                isGuest = false
+            )
+        ).also { result -> result.onSuccess { signedInUser = it } }
+    }
+
+    override suspend fun register(username: String, email: String, password: String): Result<User> {
+        registerCalled = true
+        return nextRegisterResult ?: Result.success(
+            User(
+                id = "uid_new",
+                email = email,
+                displayName = username.ifBlank { email.substringBefore("@") },
+                isGuest = false
+            )
+        ).also { result -> result.onSuccess { signedInUser = it } }
+    }
+
+    override suspend fun signInAnonymously(): Result<User> {
+        return nextGuestResult ?: Result.success(
+            User(
+                id = "guest_1",
+                email = "guest@melodia.local",
+                displayName = "Guest Listener",
+                isGuest = true
+            )
+        ).also { result -> result.onSuccess { signedInUser = it } }
+    }
+
+    override suspend fun fetchUserProfile(uid: String): User? =
+        signedInUser?.takeIf { it.id == uid }
+
+    override suspend fun savePreferredGenres(uid: String, genres: List<String>) {
+        savedGenres = uid to genres
+    }
+
+    override suspend fun signOut() {
+        signedInUser = null
+    }
+}
+
 class AuthRepositoryTest {
 
     private lateinit var tokenStore: MemoryTokenStore
+    private lateinit var gateway: FakeAuthGateway
     private lateinit var authRepository: AuthRepositoryImpl
 
     @Before
     fun setUp() {
         tokenStore = MemoryTokenStore()
-        authRepository = AuthRepositoryImpl(tokenStore)
+        gateway = FakeAuthGateway()
+        authRepository = AuthRepositoryImpl(tokenStore, gateway)
     }
 
     @Test
-    fun initialUser_isAlexRivera() = runTest {
+    fun initialUser_isNull_whenNoSignedInSession() = runTest {
         val user = authRepository.getCurrentUser().first()
-        assertNotNull(user)
-        assertEquals("Alex Rivera", user!!.displayName)
-        assertFalse(user.isGuest)
+        assertNull(user)
     }
 
     @Test
-    fun login_withValidCredentials_storesTokensAndUpdatesUser() = runTest {
+    fun login_withValidCredentials_storesUidAndEmitsUser() = runTest {
         val result = authRepository.login("user@test.com", "validPass123")
         assertTrue(result.isSuccess)
         val user = result.getOrNull()
         assertNotNull(user)
         assertEquals("user@test.com", user!!.email)
-        assertNotNull(tokenStore.accessToken)
-        assertNotNull(tokenStore.refreshToken)
+        assertEquals(user.id, tokenStore.userId)
+        assertFalse(user.isGuest)
     }
 
     @Test
-    fun login_withInvalidPassword_fails() = runTest {
-        val result = authRepository.login("user@test.com", "123")
+    fun login_withBlankEmailOrShortPassword_failsWithoutCallingGateway() = runTest {
+        val blankResult = authRepository.login("", "validPass123")
+        assertTrue(blankResult.isFailure)
+        assertFalse(gateway.signInCalled)
+
+        val shortResult = authRepository.login("user@test.com", "123")
+        assertTrue(shortResult.isFailure)
+        assertFalse(gateway.signInCalled)
+    }
+
+    @Test
+    fun login_whenGatewayReturnsError_propagatesFailureAndDoesNotSetUser() = runTest {
+        gateway.nextSignInResult = Result.failure(IllegalStateException("Email or password is incorrect"))
+        val result = authRepository.login("user@test.com", "wrongPass1")
         assertTrue(result.isFailure)
+        assertNull(authRepository.getCurrentUser().first())
+        assertNull(tokenStore.userId)
     }
 
     @Test
-    fun loginAsGuest_setsGuestUserWithoutTokens() = runTest {
+    fun register_withShortPassword_failsValidation() = runTest {
+        val result = authRepository.register("Linh", "linh@example.com", "short")
+        assertTrue(result.isFailure)
+        assertFalse(gateway.registerCalled)
+    }
+
+    @Test
+    fun register_withDuplicateEmailError_propagatesError() = runTest {
+        gateway.nextRegisterResult = Result.failure(IllegalStateException("Email already used"))
+        val result = authRepository.register("Linh", "linh@example.com", "S3cure!pass")
+        assertTrue(result.isFailure)
+        assertEquals("Email already used", result.exceptionOrNull()?.message)
+        assertNull(authRepository.getCurrentUser().first())
+    }
+
+    @Test
+    fun loginAsGuest_setsGuestUserWithoutPersistingPermanentToken() = runTest {
         val guest = authRepository.loginAsGuest()
         assertTrue(guest.isGuest)
         val current = authRepository.getCurrentUser().first()
         assertEquals(guest.id, current?.id)
+        assertNull(tokenStore.accessToken)
     }
 
     @Test
-    fun logout_clearsUserAndTokens() = runTest {
+    fun logout_clearsUserAndTokenStore() = runTest {
         authRepository.login("user@test.com", "validPass123")
-        assertNotNull(tokenStore.accessToken)
+        assertNotNull(tokenStore.userId)
 
         authRepository.logout()
+        assertNull(tokenStore.userId)
         assertNull(tokenStore.accessToken)
         assertNull(authRepository.getCurrentUser().first())
     }
 
     @Test
-    fun savePreferredGenres_updatesUserGenres() = runTest {
+    fun savePreferredGenres_updatesUserAndCallsGateway() = runTest {
+        authRepository.login("user@test.com", "validPass123")
         val genres = listOf("Synthwave", "Cyberpunk", "Outrun")
         authRepository.savePreferredGenres(genres)
 
         val user = authRepository.getCurrentUser().first()
         assertEquals(genres, user?.preferredGenres)
+        assertEquals(user!!.id to genres, gateway.savedGenres)
     }
 }

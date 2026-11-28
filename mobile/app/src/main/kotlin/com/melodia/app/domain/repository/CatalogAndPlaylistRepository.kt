@@ -6,7 +6,16 @@ import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import kotlinx.coroutines.flow.Flow
 
+enum class AddSongOutcome {
+    ADDED,
+    DUPLICATE_EXISTS,
+    PLAYLIST_FULL,
+    GUEST_BLOCKED,
+    PLAYLIST_NOT_FOUND
+}
+
 interface CatalogRepository {
+    fun getAllSongs(): Flow<List<Song>> = getQuickPicks()
     fun getQuickPicks(): Flow<List<Song>>
     fun getJumpBackIn(): Flow<List<Song>>
     fun getPopularArtists(): Flow<List<Artist>>
@@ -28,6 +37,12 @@ interface PlaylistRepository {
     fun getUserPlaylists(): Flow<List<Playlist>>
     fun getPlaylistById(id: String): Flow<Playlist?>
     suspend fun createPlaylist(name: String, description: String, isPublic: Boolean): Playlist
-    suspend fun addSongToPlaylist(playlistId: String, songId: String)
+    suspend fun renamePlaylist(playlistId: String, newName: String): Result<Unit>
+    suspend fun deletePlaylist(playlistId: String): Result<Unit>
+    suspend fun addSongToPlaylist(
+        playlistId: String,
+        songId: String,
+        allowDuplicate: Boolean = false
+    ): AddSongOutcome
     suspend fun removeSongFromPlaylist(playlistId: String, songId: String)
 }

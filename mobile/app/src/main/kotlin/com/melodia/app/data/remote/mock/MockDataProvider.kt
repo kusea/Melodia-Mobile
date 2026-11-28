@@ -37,7 +37,7 @@ object MockDataProvider {
             audioUrl = DEFAULT_STREAM_URL,
             coverUrl = "https://picsum.photos/seed/midnight/400/400",
             isLossless = true,
-            isDownloaded = true,
+            isDownloaded = false,
             isFavorite = true,
             lyrics = sampleLrcLyrics,
             playCount = 18419204L
@@ -53,7 +53,7 @@ object MockDataProvider {
             audioUrl = STREAM_URL_2,
             coverUrl = "https://picsum.photos/seed/starlight/400/400",
             isLossless = true,
-            isDownloaded = true,
+            isDownloaded = false,
             isFavorite = false,
             lyrics = sampleLrcLyrics,
             playCount = 12108443L
@@ -69,7 +69,7 @@ object MockDataProvider {
             audioUrl = STREAM_URL_3,
             coverUrl = "https://picsum.photos/seed/solar/400/400",
             isLossless = true,
-            isDownloaded = true,
+            isDownloaded = false,
             isFavorite = true,
             lyrics = sampleLrcLyrics,
             playCount = 9832110L
@@ -86,7 +86,7 @@ object MockDataProvider {
             coverUrl = "https://picsum.photos/seed/horizon/400/400",
             isLossless = false,
             bitrateKbps = 320,
-            isDownloaded = true,
+            isDownloaded = false,
             isFavorite = false,
             playCount = 6240900L
         ),
@@ -101,7 +101,7 @@ object MockDataProvider {
             audioUrl = STREAM_URL_2,
             coverUrl = "https://picsum.photos/seed/gunship/400/400",
             isLossless = true,
-            isDownloaded = true,
+            isDownloaded = false,
             isFavorite = true,
             playCount = 8904120L
         ),
@@ -162,7 +162,7 @@ object MockDataProvider {
             audioUrl = STREAM_URL_3,
             coverUrl = "https://picsum.photos/seed/dwtd/400/400",
             isLossless = true,
-            isDownloaded = true,
+            isDownloaded = false,
             isFavorite = false,
             playCount = 5120000L
         )

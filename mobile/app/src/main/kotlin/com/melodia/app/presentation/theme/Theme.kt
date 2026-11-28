@@ -27,7 +27,7 @@ private val MelodiaDarkColorScheme = darkColorScheme(
     onBackground = TextPrimary,
     surface = DarkSurface,
     onSurface = TextPrimary,
-    surfaceVariant = DarkSurfaceVariant,
+    surfaceVariant = DarkSurfaceElevated,
     onSurfaceVariant = TextSecondary,
     error = ErrorRed,
     onError = Color.White
@@ -36,11 +36,18 @@ private val MelodiaDarkColorScheme = darkColorScheme(
 private val MelodiaLightColorScheme = lightColorScheme(
     primary = DeepVioletSeed,
     onPrimary = Color.White,
-    secondary = CyanAccent,
-    background = Color(0xFFF9F9FB),
+    primaryContainer = Color(0xFFE9DDFF),
+    onPrimaryContainer = Color(0xFF22005D),
+    secondary = Color(0xFF006874),
+    onSecondary = Color.White,
+    background = Color(0xFFF7F6FB),
     surface = Color.White,
+    surfaceVariant = Color(0xFFEAE7F5),
     onBackground = Color(0xFF191C1D),
-    onSurface = Color(0xFF191C1D)
+    onSurface = Color(0xFF191C1D),
+    onSurfaceVariant = Color(0xFF535060),
+    error = ErrorRed,
+    onError = Color.White
 )
 
 @Composable

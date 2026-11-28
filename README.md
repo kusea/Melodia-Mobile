@@ -101,9 +101,10 @@ mobile/app/src/main/kotlin/com/melodia/app/
 | **Concurrency & State** | Kotlin Coroutines & StateFlow (Unidirectional Data Flow) |
 | **Image Loading** | Coil Compose 2.7.0 |
 | **Security & Cryptography** | AndroidKeyStore, AES-256-GCM, `androidx.security.crypto` |
-| **Local Storage** | Jetpack DataStore Preferences 1.1.1 |
+| **Local Storage** | Jetpack DataStore Preferences 1.1.1 & Encrypted App-Private Storage |
 | **Background Tasks** | AndroidX WorkManager 2.10.0 |
-| **Networking** | Retrofit 2.11.0, OkHttp 4.12.0 |
+| **Cloud Backend (BaaS)** | Firebase Spark (Authentication, Cloud Firestore, FCM, Crashlytics) |
+| **Media Hosting (Audio & Covers)** | Cloudinary Free Tier (HTTPS MP3/M4A Streams & Cover Images) |
 | **Unit Testing** | JUnit 4.13.2, `kotlinx-coroutines-test` 1.10.2 |
 
 ---

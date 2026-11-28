@@ -1,11 +1,20 @@
 package com.melodia.app.presentation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,14 +25,21 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.melodia.app.R
@@ -41,6 +58,9 @@ import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.AddSongOutcome
+import com.melodia.app.domain.repository.DownloadEnqueueOutcome
+import com.melodia.app.presentation.admin.AdminScreen
 import com.melodia.app.presentation.artist.AlbumDetailScreen
 import com.melodia.app.presentation.artist.ArtistDetailScreen
 import com.melodia.app.presentation.auth.AuthScreen
@@ -48,6 +68,8 @@ import com.melodia.app.presentation.common.MiniPlayer
 import com.melodia.app.presentation.common.SongActionSheet
 import com.melodia.app.presentation.downloads.DownloadsScreen
 import com.melodia.app.presentation.home.HomeScreen
+import com.melodia.app.presentation.library.FavoritesScreen
+import com.melodia.app.presentation.library.HistoryScreen
 import com.melodia.app.presentation.library.LibraryScreen
 import com.melodia.app.presentation.library.PlaylistDetailScreen
 import com.melodia.app.presentation.player.LyricsSheet
@@ -56,8 +78,6 @@ import com.melodia.app.presentation.player.QueueSheet
 import com.melodia.app.presentation.player.SleepTimerSheet
 import com.melodia.app.presentation.search.SearchScreen
 import com.melodia.app.presentation.settings.SettingsScreen
-import com.melodia.app.presentation.theme.DarkBackground
-import com.melodia.app.presentation.theme.DarkSurface
 import com.melodia.app.presentation.theme.NeonViolet
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -70,7 +90,10 @@ sealed class Screen {
     data class PlaylistDetail(val playlistId: String) : Screen()
     data class ArtistDetail(val artistId: String) : Screen()
     data class AlbumDetail(val albumId: String) : Screen()
+    object Favorites : Screen()
+    object History : Screen()
     object Settings : Screen()
+    object Admin : Screen()
     object Auth : Screen()
 }
 
@@ -78,14 +101,23 @@ sealed class Screen {
 fun MelodiaAppRoot(container: AppContainer) {
     val scope = rememberCoroutineScope()
 
-    var currentScreen by remember { mutableStateOf<Screen>(Screen.Home) }
+    var currentScreen by remember {
+        mutableStateOf<Screen>(
+            if (container.tokenStore.userId != null) Screen.Home else Screen.Auth
+        )
+    }
     var isNowPlayingExpanded by remember { mutableStateOf(false) }
+    var authLoading by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
 
-    // Sheets
+    // Sheets & Dialogs
     var actionSheetSong by remember { mutableStateOf<Song?>(null) }
+    var playlistPickerSongId by remember { mutableStateOf<String?>(null) }
+    var duplicateConfirmTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     // State from Repositories
     val currentSong by container.playerRepository.currentSong.collectAsState()
@@ -96,12 +128,46 @@ fun MelodiaAppRoot(container: AppContainer) {
     val isRepeat by container.playerRepository.isRepeatEnabled.collectAsState()
     val currentQueue by container.playerRepository.currentQueue.collectAsState()
     val sleepTimerConfig by container.playerRepository.sleepTimerConfig.collectAsState()
+    val guestPreviewReached by container.playerRepository.guestPreviewReached.collectAsState()
+    val playbackError by container.playerRepository.playbackError.collectAsState()
 
+    LaunchedEffect(playbackError) {
+        val errorMsg = playbackError ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(errorMsg)
+        container.playerRepository.dismissPlaybackError()
+    }
+
+    val context = LocalContext.current
+    var askedNotificationPermission by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(currentSong) {
+        if (currentSong != null && !askedNotificationPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            askedNotificationPermission = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    val allSongs by container.catalogRepository.getAllSongs().collectAsState(initial = emptyList())
     val quickPicks by container.catalogRepository.getQuickPicks().collectAsState(initial = emptyList())
     val jumpBackIn by container.catalogRepository.getJumpBackIn().collectAsState(initial = emptyList())
     val popularArtists by container.catalogRepository.getPopularArtists().collectAsState(initial = emptyList())
     val curatedPlaylists by container.catalogRepository.getCuratedMixes().collectAsState(initial = emptyList())
     val favoriteSongs by container.catalogRepository.getFavorites().collectAsState(initial = emptyList())
+    val listeningHistory by container.catalogRepository.getListeningHistory().collectAsState(initial = emptyList())
+    val allAlbums = remember(popularArtists) {
+        popularArtists.flatMap { it.albums }.distinctBy { it.id }
+    }
 
     val userPlaylists by container.playlistRepository.getUserPlaylists().collectAsState(initial = emptyList())
     val downloadedSongs by container.downloadRepository.getDownloadedSongs().collectAsState(initial = emptyList())
@@ -110,26 +176,44 @@ fun MelodiaAppRoot(container: AppContainer) {
         initial = com.melodia.app.domain.repository.StorageInfo(0, 0, 0)
     )
     val currentUser by container.authRepository.getCurrentUser().collectAsState(initial = null)
+    val themeMode by container.settingsDataStore.themeMode.collectAsState(initial = "DARK")
+    val audioQuality by container.settingsDataStore.audioQuality.collectAsState(initial = "320 kbps")
+    val isWifiOnly by container.settingsDataStore.isWifiOnly.collectAsState(initial = true)
+    val isOfflineModeOnly by container.settingsDataStore.isOfflineModeOnly.collectAsState(initial = false)
+    val activeSong = currentSong?.let { cur -> allSongs.find { it.id == cur.id } ?: cur }
 
-    // Start with a song ready for instant music play
-    remember {
-        if (currentSong == null && quickPicks.isNotEmpty()) {
-            container.playerRepository.playSong(quickPicks.first(), quickPicks)
+    val playWithOfflineGuard: (Song, List<Song>) -> Unit = { song, queue ->
+        val isAvailableOffline = song.isDownloaded || downloadedSongs.any { it.id == song.id }
+        if (isOfflineModeOnly && !isAvailableOffline) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    "Offline mode is enabled. Play a downloaded song or disable Offline Mode in Settings."
+                )
+            }
+        } else {
+            container.playerRepository.playSong(song, queue)
+        }
+    }
+
+    LaunchedEffect(currentUser) {
+        if (currentUser != null && !currentUser!!.isGuest && currentScreen == Screen.Auth && !authLoading) {
+            currentScreen = Screen.Home
         }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (currentScreen in listOf(Screen.Home, Screen.Search, Screen.Library, Screen.Downloads)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(DarkBackground)
+                        .background(MaterialTheme.colorScheme.background)
                         .navigationBarsPadding()
                 ) {
                     // Floating MiniPlayer (76dp)
                     MiniPlayer(
-                        song = currentSong,
+                        song = activeSong,
                         isPlaying = isPlaying,
                         progressMs = currentPositionMs,
                         durationMs = durationMs,
@@ -140,7 +224,7 @@ fun MelodiaAppRoot(container: AppContainer) {
 
                     // Navigation Bar (80dp)
                     NavigationBar(
-                        containerColor = DarkSurface,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 8.dp,
                         modifier = Modifier.height(80.dp)
                     ) {
@@ -209,6 +293,27 @@ fun MelodiaAppRoot(container: AppContainer) {
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (isOfflineModeOnly) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(NeonViolet.copy(alpha = 0.16f))
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Offline Mode active — only downloaded tracks are playable",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
             when (val screen = currentScreen) {
                 is Screen.Home -> {
                     HomeScreen(
@@ -217,7 +322,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                         popularArtists = popularArtists,
                         curatedPlaylists = curatedPlaylists,
                         onSongClick = { song ->
-                            container.playerRepository.playSong(song, quickPicks)
+                            playWithOfflineGuard(song, quickPicks)
                         },
                         onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
                         onPlaylistClick = { playlistId -> currentScreen = Screen.PlaylistDetail(playlistId) },
@@ -228,23 +333,27 @@ fun MelodiaAppRoot(container: AppContainer) {
                 is Screen.Search -> {
                     SearchScreen(
                         onSongClick = { song ->
-                            container.playerRepository.playSong(song, listOf(song))
+                            playWithOfflineGuard(song, listOf(song))
                         },
                         onSongMoreClick = { song -> actionSheetSong = song },
                         onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
                         onAlbumClick = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
+                        onPlaylistClick = { playlistId -> currentScreen = Screen.PlaylistDetail(playlistId) },
                         searchSongs = { q ->
-                            quickPicks.filter { it.title.contains(q, true) || it.artist.contains(q, true) }
+                            allSongs.filter { it.title.contains(q, true) || it.artist.contains(q, true) }
                         },
                         searchArtists = { q ->
                             popularArtists.filter { it.name.contains(q, true) }
                         },
                         searchAlbums = { q ->
-                            emptyList()
+                            allAlbums.filter {
+                                it.title.contains(q, true) || it.artist.contains(q, true)
+                            }
                         },
                         searchPlaylists = { q ->
                             curatedPlaylists.filter { it.name.contains(q, true) }
-                        }
+                        },
+                        catalogVersion = allSongs.size + popularArtists.size + curatedPlaylists.size
                     )
                 }
 
@@ -253,14 +362,57 @@ fun MelodiaAppRoot(container: AppContainer) {
                         playlists = userPlaylists,
                         favoriteSongs = favoriteSongs,
                         onPlaylistClick = { id -> currentScreen = Screen.PlaylistDetail(id) },
-                        onLikedSongsClick = {
-                            if (userPlaylists.isNotEmpty()) {
-                                currentScreen = Screen.PlaylistDetail(userPlaylists.first().id)
-                            }
-                        },
+                        onLikedSongsClick = { currentScreen = Screen.Favorites },
+                        onHistoryClick = { currentScreen = Screen.History },
                         onCreatePlaylist = { name, desc, isPublic ->
                             scope.launch {
-                                container.playlistRepository.createPlaylist(name, desc, isPublic)
+                                if (currentUser?.isGuest != false) {
+                                    snackbarHostState.showSnackbar("Sign in to create playlists")
+                                } else {
+                                    runCatching {
+                                        container.playlistRepository.createPlaylist(name, desc, isPublic)
+                                    }.onSuccess {
+                                        snackbarHostState.showSnackbar("Created playlist \"$name\"")
+                                    }.onFailure {
+                                        snackbarHostState.showSnackbar(it.message ?: "Could not create playlist")
+                                    }
+                                }
+                            }
+                        },
+                        onRenamePlaylist = { id, newName ->
+                            scope.launch {
+                                container.playlistRepository.renamePlaylist(id, newName)
+                                    .onSuccess { snackbarHostState.showSnackbar("Renamed playlist") }
+                                    .onFailure { snackbarHostState.showSnackbar(it.message ?: "Rename failed") }
+                            }
+                        },
+                        onDeletePlaylist = { id ->
+                            scope.launch {
+                                container.playlistRepository.deletePlaylist(id)
+                                    .onSuccess { snackbarHostState.showSnackbar("Deleted playlist") }
+                                    .onFailure { snackbarHostState.showSnackbar(it.message ?: "Delete failed") }
+                            }
+                        }
+                    )
+                }
+
+                is Screen.Favorites -> {
+                    FavoritesScreen(
+                        songs = favoriteSongs,
+                        onBack = { currentScreen = Screen.Library },
+                        onSongClick = { song ->
+                            playWithOfflineGuard(song, favoriteSongs)
+                        },
+                        onSongMoreClick = { song -> actionSheetSong = song },
+                        onPlayAll = {
+                            favoriteSongs.firstOrNull()?.let { first ->
+                                playWithOfflineGuard(first, favoriteSongs)
+                            }
+                        },
+                        onShuffleAll = {
+                            val shuffled = favoriteSongs.shuffled()
+                            shuffled.firstOrNull()?.let { first ->
+                                playWithOfflineGuard(first, shuffled)
                             }
                         }
                     )
@@ -272,37 +424,95 @@ fun MelodiaAppRoot(container: AppContainer) {
                         activeTasks = activeTasks,
                         storageInfo = storageInfo,
                         onSongClick = { song ->
-                            container.playerRepository.playSong(song, downloadedSongs)
+                            playWithOfflineGuard(song, downloadedSongs)
                         },
                         onSongMoreClick = { song -> actionSheetSong = song },
                         onShuffleAll = {
                             if (downloadedSongs.isNotEmpty()) {
-                                container.playerRepository.playSong(downloadedSongs.shuffled().first(), downloadedSongs.shuffled())
+                                val shuffled = downloadedSongs.shuffled()
+                                playWithOfflineGuard(shuffled.first(), shuffled)
                             }
+                        },
+                        onDeleteDownload = { songId ->
+                            scope.launch { container.downloadRepository.deleteDownload(songId) }
+                        },
+                        onCancelTask = { songId ->
+                            scope.launch { container.downloadRepository.pauseDownload(songId) }
+                        },
+                        onRetryDownload = { songId ->
+                            scope.launch { container.downloadRepository.resumeDownload(songId) }
                         }
                     )
                 }
 
                 is Screen.PlaylistDetail -> {
-                    val playlist = userPlaylists.find { it.id == screen.playlistId }
-                        ?: curatedPlaylists.find { it.id == screen.playlistId }
+                    val userOwned = userPlaylists.find { it.id == screen.playlistId }
+                    val playlist = userOwned ?: curatedPlaylists.find { it.id == screen.playlistId }
                     PlaylistDetailScreen(
                         playlist = playlist,
                         onBack = { currentScreen = Screen.Library },
                         onSongClick = { song ->
-                            container.playerRepository.playSong(song, playlist?.songs ?: listOf(song))
+                            playWithOfflineGuard(song, playlist?.songs ?: listOf(song))
                         },
                         onSongMoreClick = { song -> actionSheetSong = song },
                         onPlayAll = {
                             playlist?.songs?.firstOrNull()?.let { song ->
-                                container.playerRepository.playSong(song, playlist.songs)
+                                playWithOfflineGuard(song, playlist.songs)
                             }
                         },
                         onShuffleAll = {
                             playlist?.songs?.shuffled()?.firstOrNull()?.let { song ->
-                                container.playerRepository.playSong(song, playlist.songs.shuffled())
+                                playWithOfflineGuard(song, playlist.songs.shuffled())
                             }
-                        }
+                        },
+                        onDownloadAll = {
+                            scope.launch {
+                                if (currentUser?.isGuest != false) {
+                                    snackbarHostState.showSnackbar("Sign in to download songs for offline playback")
+                                    return@launch
+                                }
+                                var queued = 0
+                                var waitingWifi = 0
+                                var insufficient = 0
+                                playlist?.songs?.forEach { s ->
+                                    runCatching { container.downloadRepository.enqueueDownload(s) }.onSuccess { outcome ->
+                                        when (outcome) {
+                                            DownloadEnqueueOutcome.QUEUED -> queued++
+                                            DownloadEnqueueOutcome.WAITING_FOR_WIFI -> waitingWifi++
+                                            DownloadEnqueueOutcome.INSUFFICIENT_STORAGE -> insufficient++
+                                            else -> Unit
+                                        }
+                                    }
+                                }
+                                val msg = when {
+                                    insufficient > 0 -> "Not enough device storage for $insufficient track(s)"
+                                    waitingWifi > 0 && queued == 0 -> "Waiting for Wi-Fi to start downloads"
+                                    queued > 0 -> "Queued $queued track(s) for download"
+                                    else -> "All tracks already downloaded"
+                                }
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        },
+                        isUserPlaylist = userOwned != null,
+                        onDeletePlaylist = if (userOwned != null) {
+                            {
+                                currentScreen = Screen.Library
+                                scope.launch {
+                                    runCatching { container.playlistRepository.deletePlaylist(userOwned.id) }
+                                        .onSuccess { snackbarHostState.showSnackbar("Deleted playlist") }
+                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not delete playlist") }
+                                }
+                            }
+                        } else null,
+                        onRemoveSong = if (userOwned != null) {
+                            { song ->
+                                scope.launch {
+                                    runCatching { container.playlistRepository.removeSongFromPlaylist(userOwned.id, song.id) }
+                                        .onSuccess { snackbarHostState.showSnackbar("Removed \"${song.title}\"") }
+                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not remove song") }
+                                }
+                            }
+                        } else null
                     )
                 }
 
@@ -312,17 +522,32 @@ fun MelodiaAppRoot(container: AppContainer) {
                         artist = artist,
                         onBack = { currentScreen = Screen.Home },
                         onSongClick = { song ->
-                            container.playerRepository.playSong(song, artist?.topSongs ?: listOf(song))
+                            playWithOfflineGuard(song, artist?.topSongs ?: listOf(song))
                         },
                         onSongMoreClick = { song -> actionSheetSong = song }
                     )
                 }
 
                 is Screen.AlbumDetail -> {
+                    val album by container.catalogRepository.getAlbumById(screen.albumId)
+                        .collectAsState(initial = allAlbums.find { it.id == screen.albumId })
                     AlbumDetailScreen(
-                        album = null,
+                        album = album,
                         onBack = { currentScreen = Screen.Home },
-                        onSongClick = { song -> container.playerRepository.playSong(song) },
+                        onSongClick = { song ->
+                            playWithOfflineGuard(song, album?.songs ?: listOf(song))
+                        },
+                        onSongMoreClick = { song -> actionSheetSong = song }
+                    )
+                }
+
+                is Screen.History -> {
+                    HistoryScreen(
+                        songs = listeningHistory,
+                        onBack = { currentScreen = Screen.Library },
+                        onSongClick = { song ->
+                            playWithOfflineGuard(song, listeningHistory)
+                        },
                         onSongMoreClick = { song -> actionSheetSong = song }
                     )
                 }
@@ -330,6 +555,27 @@ fun MelodiaAppRoot(container: AppContainer) {
                 is Screen.Settings -> {
                     SettingsScreen(
                         currentUser = currentUser,
+                        themeMode = themeMode,
+                        audioQuality = audioQuality,
+                        isWifiOnly = isWifiOnly,
+                        isOfflineModeOnly = isOfflineModeOnly,
+                        melodiaUsedBytes = storageInfo.melodiaUsedBytes,
+                        onThemeModeChange = { mode ->
+                            scope.launch { container.settingsDataStore.setThemeMode(mode) }
+                        },
+                        onAudioQualityChange = { quality ->
+                            scope.launch { container.settingsDataStore.setAudioQuality(quality) }
+                        },
+                        onWifiOnlyChange = { enabled ->
+                            scope.launch { container.settingsDataStore.setWifiOnly(enabled) }
+                        },
+                        onOfflineModeChange = { enabled ->
+                            scope.launch { container.settingsDataStore.setOfflineModeOnly(enabled) }
+                        },
+                        onClearCache = {
+                            runCatching { context.cacheDir.deleteRecursively() }
+                        },
+                        onOpenAdmin = { currentScreen = Screen.Admin },
                         onBack = { currentScreen = Screen.Home },
                         onLogout = {
                             scope.launch {
@@ -341,32 +587,57 @@ fun MelodiaAppRoot(container: AppContainer) {
                     )
                 }
 
+                is Screen.Admin -> {
+                    AdminScreen(
+                        onBack = { currentScreen = Screen.Settings }
+                    )
+                }
+
                 is Screen.Auth -> {
                     AuthScreen(
-                        onLoginSuccess = { email, pass ->
+                        onLoginSubmit = { email, pass ->
                             scope.launch {
-                                container.authRepository.login(email, pass)
-                                currentScreen = Screen.Home
+                                authLoading = true
+                                authError = null
+                                val result = container.authRepository.login(email, pass)
+                                authLoading = false
+                                result.onSuccess {
+                                    currentScreen = Screen.Home
+                                }.onFailure { err ->
+                                    authError = err.message ?: "Login failed"
+                                }
                             }
                         },
-                        onRegisterSuccess = { user, email, pass ->
+                        onRegisterSubmit = { user, email, pass, genres ->
                             scope.launch {
-                                container.authRepository.register(user, email, pass)
+                                authLoading = true
+                                authError = null
+                                val result = container.authRepository.register(user, email, pass)
+                                if (result.isSuccess) {
+                                    container.authRepository.savePreferredGenres(genres)
+                                    authLoading = false
+                                    currentScreen = Screen.Home
+                                } else {
+                                    authLoading = false
+                                    authError = result.exceptionOrNull()?.message ?: "Registration failed"
+                                }
                             }
                         },
                         onGuestLogin = {
                             scope.launch {
+                                authLoading = true
+                                authError = null
                                 container.authRepository.loginAsGuest()
+                                authLoading = false
                                 currentScreen = Screen.Home
                             }
                         },
-                        onFinishGenrePicker = { genres ->
-                            scope.launch {
-                                container.authRepository.savePreferredGenres(genres)
-                                currentScreen = Screen.Home
-                            }
-                        }
+                        isLoading = authLoading,
+                        errorMessage = authError,
+                        onClearError = { authError = null }
                     )
+                }
+            }
                 }
             }
 
@@ -377,7 +648,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                 exit = slideOutVertically(targetOffsetY = { it })
             ) {
                 NowPlayingScreen(
-                    song = currentSong,
+                    song = activeSong,
                     isPlaying = isPlaying,
                     currentPositionMs = currentPositionMs,
                     durationMs = durationMs,
@@ -391,7 +662,14 @@ fun MelodiaAppRoot(container: AppContainer) {
                     onToggleShuffle = { container.playerRepository.toggleShuffle() },
                     onToggleRepeat = { container.playerRepository.toggleRepeat() },
                     onToggleFavorite = { id ->
-                        scope.launch { container.catalogRepository.toggleFavorite(id) }
+                        scope.launch {
+                            if (currentUser?.isGuest != false) {
+                                snackbarHostState.showSnackbar("Sign in to save favourite songs")
+                            } else {
+                                runCatching { container.catalogRepository.toggleFavorite(id) }
+                                    .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not update favorite") }
+                            }
+                        }
                     },
                     onOpenQueue = { showQueueSheet = true },
                     onOpenSleepTimer = { showSleepTimerSheet = true },
@@ -404,25 +682,152 @@ fun MelodiaAppRoot(container: AppContainer) {
     // Modal Sheets
     if (actionSheetSong != null) {
         SongActionSheet(
-            song = actionSheetSong,
+            song = actionSheetSong?.let { s -> allSongs.find { it.id == s.id } ?: s },
             onDismiss = { actionSheetSong = null },
-            onToggleFavorite = { id -> scope.launch { container.catalogRepository.toggleFavorite(id) } },
-            onAddToPlaylist = { id ->
-                if (userPlaylists.isNotEmpty()) {
-                    scope.launch { container.playlistRepository.addSongToPlaylist(userPlaylists.first().id, id) }
+            onToggleFavorite = { id ->
+                scope.launch {
+                    if (currentUser?.isGuest != false) {
+                        snackbarHostState.showSnackbar("Sign in to save favourite songs")
+                    } else {
+                        runCatching { container.catalogRepository.toggleFavorite(id) }
+                            .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not update favorite") }
+                    }
                 }
             },
-            onPlayNext = { song -> container.playerRepository.playSong(song) },
-            onDownload = { song -> scope.launch { container.downloadRepository.enqueueDownload(song) } },
+            onAddToPlaylist = { id ->
+                if (currentUser?.isGuest != false) {
+                    scope.launch { snackbarHostState.showSnackbar("Sign in to add songs to playlists") }
+                } else {
+                    playlistPickerSongId = id
+                }
+            },
+            onPlayNext = { song -> playWithOfflineGuard(song, listOf(song)) },
+            onDownload = { song ->
+                scope.launch {
+                    if (currentUser?.isGuest != false) {
+                        snackbarHostState.showSnackbar("Sign in to download songs for offline playback")
+                    } else {
+                        runCatching { container.downloadRepository.enqueueDownload(song) }
+                            .onSuccess { outcome ->
+                                val msg = when (outcome) {
+                                    DownloadEnqueueOutcome.QUEUED -> "Downloading \"${song.title}\""
+                                    DownloadEnqueueOutcome.WAITING_FOR_WIFI -> "Waiting for Wi-Fi (Wi-Fi only enabled in Settings)"
+                                    DownloadEnqueueOutcome.INSUFFICIENT_STORAGE -> "Not enough device storage for download"
+                                    DownloadEnqueueOutcome.ALREADY_DOWNLOADED -> "Already downloaded"
+                                    DownloadEnqueueOutcome.GUEST_BLOCKED -> "Sign in to download songs for offline playback"
+                                }
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                            .onFailure { snackbarHostState.showSnackbar(it.message ?: "Download failed") }
+                    }
+                }
+            },
             onOpenSleepTimer = { showSleepTimerSheet = true },
             onViewArtist = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
             onViewAlbum = { albumId -> currentScreen = Screen.AlbumDetail(albumId) }
         )
     }
 
+    playlistPickerSongId?.let { targetSongId ->
+        AlertDialog(
+            onDismissRequest = { playlistPickerSongId = null },
+            title = { Text("Add to Playlist") },
+            text = {
+                if (userPlaylists.isEmpty()) {
+                    Text("You have no playlists yet. Create one in Library first.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        userPlaylists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        playlistPickerSongId = null
+                                        scope.launch {
+                                            runCatching { container.playlistRepository.addSongToPlaylist(pl.id, targetSongId) }
+                                                .onSuccess { outcome ->
+                                                    when (outcome) {
+                                                        AddSongOutcome.ADDED ->
+                                                            snackbarHostState.showSnackbar("Added to \"${pl.name}\"")
+                                                        AddSongOutcome.DUPLICATE_EXISTS ->
+                                                            duplicateConfirmTarget = pl.id to targetSongId
+                                                        AddSongOutcome.PLAYLIST_FULL ->
+                                                            snackbarHostState.showSnackbar("Playlist is full (500 tracks max)")
+                                                        AddSongOutcome.GUEST_BLOCKED ->
+                                                            snackbarHostState.showSnackbar("Sign in to edit playlists")
+                                                        AddSongOutcome.PLAYLIST_NOT_FOUND ->
+                                                            snackbarHostState.showSnackbar("Playlist no longer exists")
+                                                    }
+                                                }
+                                                .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not add song") }
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text("${pl.name} (${pl.songCount} tracks)")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (userPlaylists.isEmpty()) {
+                    Button(
+                        onClick = {
+                            playlistPickerSongId = null
+                            currentScreen = Screen.Library
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
+                    ) {
+                        Text("Go to Library")
+                    }
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { playlistPickerSongId = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    duplicateConfirmTarget?.let { (plId, sId) ->
+        AlertDialog(
+            onDismissRequest = { duplicateConfirmTarget = null },
+            title = { Text("Song Already in Playlist") },
+            text = { Text("This song is already in the selected playlist. Add it again anyway?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        duplicateConfirmTarget = null
+                        scope.launch {
+                            runCatching { container.playlistRepository.addSongToPlaylist(plId, sId, allowDuplicate = true) }
+                                .onSuccess { outcome ->
+                                    when (outcome) {
+                                        AddSongOutcome.ADDED -> snackbarHostState.showSnackbar("Song added to playlist")
+                                        AddSongOutcome.PLAYLIST_FULL -> snackbarHostState.showSnackbar("Playlist is full (500 tracks max)")
+                                        else -> Unit
+                                    }
+                                }
+                                .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not add song") }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
+                ) {
+                    Text("Add Anyway")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { duplicateConfirmTarget = null }) {
+                    Text("Skip")
+                }
+            }
+        )
+    }
+
     if (showLyricsSheet) {
         LyricsSheet(
-            song = currentSong,
+            song = activeSong,
             currentPositionMs = currentPositionMs,
             onDismiss = { showLyricsSheet = false }
         )
@@ -430,7 +835,7 @@ fun MelodiaAppRoot(container: AppContainer) {
 
     if (showSleepTimerSheet) {
         SleepTimerSheet(
-            song = currentSong,
+            song = activeSong,
             config = sleepTimerConfig,
             onDismiss = { showSleepTimerSheet = false },
             onStartTimer = { mins, smooth -> container.playerRepository.setSleepTimer(mins, smooth) },
@@ -440,13 +845,37 @@ fun MelodiaAppRoot(container: AppContainer) {
 
     if (showQueueSheet) {
         QueueSheet(
-            currentSong = currentSong,
+            currentSong = activeSong,
             queue = currentQueue,
             onDismiss = { showQueueSheet = false },
-            onSongClick = { song -> container.playerRepository.playSong(song, currentQueue) },
+            onSongClick = { song -> playWithOfflineGuard(song, currentQueue) },
             onRemoveFromQueue = { index -> container.playerRepository.removeFromQueue(index) },
             onClearQueue = { container.playerRepository.clearQueue() },
             onShuffleRemaining = { container.playerRepository.toggleShuffle() }
+        )
+    }
+
+    if (guestPreviewReached) {
+        AlertDialog(
+            onDismissRequest = { container.playerRepository.dismissGuestPreviewNotice() },
+            title = { Text("30-Second Guest Preview Ended") },
+            text = { Text("Sign in with a free Melodia account to stream full tracks, create playlists, and download songs offline.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        container.playerRepository.dismissGuestPreviewNotice()
+                        currentScreen = Screen.Auth
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
+                ) {
+                    Text("Sign In")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { container.playerRepository.dismissGuestPreviewNotice() }) {
+                    Text("Later")
+                }
+            }
         )
     }
 }

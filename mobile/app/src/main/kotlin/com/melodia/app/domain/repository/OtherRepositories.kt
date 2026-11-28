@@ -7,6 +7,14 @@ import com.melodia.app.domain.model.User
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+enum class DownloadEnqueueOutcome {
+    QUEUED,
+    WAITING_FOR_WIFI,
+    INSUFFICIENT_STORAGE,
+    ALREADY_DOWNLOADED,
+    GUEST_BLOCKED
+}
+
 interface AuthRepository {
     fun getCurrentUser(): Flow<User?>
     suspend fun login(email: String, password: String): Result<User>
@@ -19,7 +27,7 @@ interface AuthRepository {
 interface DownloadRepository {
     fun getDownloadedSongs(): Flow<List<Song>>
     fun getActiveTasks(): Flow<List<DownloadTask>>
-    suspend fun enqueueDownload(song: Song)
+    suspend fun enqueueDownload(song: Song): DownloadEnqueueOutcome
     suspend fun pauseDownload(songId: String)
     suspend fun resumeDownload(songId: String)
     suspend fun deleteDownload(songId: String)
@@ -42,8 +50,12 @@ interface PlayerRepository {
     val isRepeatEnabled: StateFlow<Boolean>
     val currentQueue: StateFlow<List<Song>>
     val sleepTimerConfig: StateFlow<SleepTimerConfig>
+    val guestPreviewReached: StateFlow<Boolean>
+    val playbackError: StateFlow<String?>
 
     fun playSong(song: Song, queue: List<Song> = listOf(song))
+    fun dismissGuestPreviewNotice()
+    fun dismissPlaybackError()
     fun togglePlayPause()
     fun seekTo(positionMs: Long)
     fun skipToNext()

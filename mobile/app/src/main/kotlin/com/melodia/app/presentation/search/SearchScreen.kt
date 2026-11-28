@@ -72,15 +72,20 @@ fun SearchScreen(
     onSongMoreClick: (Song) -> Unit,
     onArtistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
+    onPlaylistClick: (String) -> Unit = {},
     searchSongs: (String) -> List<Song>,
     searchArtists: (String) -> List<Artist>,
     searchAlbums: (String) -> List<Album>,
     searchPlaylists: (String) -> List<Playlist>,
+    catalogVersion: Int = 0,
     modifier: Modifier = Modifier
 ) {
     var rawQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var selectedFilterTab by remember { mutableStateOf("Top") }
+    var recentSearches by remember {
+        mutableStateOf(listOf("Midnight Echoes", "Aurora Waves", "Synthwave Dreams"))
+    }
 
     // 300ms Debounce search as specified in NFR-02 & UC-04
     LaunchedEffect(rawQuery) {
@@ -88,12 +93,16 @@ fun SearchScreen(
         debouncedQuery = rawQuery
     }
 
-    val matchedSongs = remember(debouncedQuery) { searchSongs(debouncedQuery) }
-    val matchedArtists = remember(debouncedQuery) { searchArtists(debouncedQuery) }
-    val matchedAlbums = remember(debouncedQuery) { searchAlbums(debouncedQuery) }
+    val matchedSongs = remember(debouncedQuery, catalogVersion) { searchSongs(debouncedQuery) }
+    val matchedArtists = remember(debouncedQuery, catalogVersion) { searchArtists(debouncedQuery) }
+    val matchedAlbums = remember(debouncedQuery, catalogVersion) { searchAlbums(debouncedQuery) }
+    val matchedPlaylists = remember(debouncedQuery, catalogVersion) { searchPlaylists(debouncedQuery) }
 
-    val recentSearches = remember {
-        listOf("Neon Nights", "Indie Acoustic", "Billie Eilish", "Kavinsky", "Aurora Waves")
+    fun recordRecentSearch(term: String) {
+        val clean = term.trim()
+        if (clean.isNotEmpty()) {
+            recentSearches = (listOf(clean) + recentSearches.filterNot { it.equals(clean, ignoreCase = true) }).take(8)
+        }
     }
 
     val categories = listOf(
@@ -109,7 +118,7 @@ fun SearchScreen(
 
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = DarkBackground
+        color = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -154,8 +163,8 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = DarkSurfaceElevated,
-                        unfocusedContainerColor = DarkSurfaceElevated,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                         focusedBorderColor = NeonViolet,
                         unfocusedBorderColor = Color.Transparent
                     ),
@@ -193,7 +202,7 @@ fun SearchScreen(
                             items(recentSearches) { term ->
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = DarkSurfaceElevated,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier.clickable { rawQuery = term }
                                 ) {
                                     Text(
@@ -250,7 +259,9 @@ fun SearchScreen(
                         }
                     }
                 }
-            } else if (matchedSongs.isEmpty() && matchedArtists.isEmpty() && matchedAlbums.isEmpty()) {
+            } else if (rawQuery == debouncedQuery &&
+                matchedSongs.isEmpty() && matchedArtists.isEmpty() && matchedAlbums.isEmpty() && matchedPlaylists.isEmpty()
+            ) {
                 // Empty Search State (Figma Page 11)
                 Column(
                     modifier = Modifier
@@ -287,7 +298,7 @@ fun SearchScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(listOf("Top", "Songs", "Artists", "Albums")) { tab ->
+                            items(listOf("Top", "Songs", "Artists", "Albums", "Playlists")) { tab ->
                                 val isSelected = selectedFilterTab == tab
                                 FilterChip(
                                     selected = isSelected,
@@ -296,7 +307,7 @@ fun SearchScreen(
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = NeonViolet,
                                         selectedLabelColor = Color.White,
-                                        containerColor = DarkSurfaceElevated
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant
                                     ),
                                     shape = RoundedCornerShape(20.dp)
                                 )
@@ -312,9 +323,12 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 8.dp)
-                                    .clickable { onSongClick(topSong) },
+                                    .clickable {
+                                        recordRecentSearch(debouncedQuery)
+                                        onSongClick(topSong)
+                                    },
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated)
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -404,6 +418,97 @@ fun SearchScreen(
                                     )
                                     Text(
                                         text = "${artist.monthlyListeners} monthly listeners",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Albums Results
+                    if (matchedAlbums.isNotEmpty() && selectedFilterTab in listOf("Top", "Albums")) {
+                        item {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Albums",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                            )
+                        }
+                        items(matchedAlbums) { album ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onAlbumClick(album.id) }
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(
+                                    model = album.coverUrl,
+                                    contentDescription = album.title,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = album.title,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${album.artist} • ${album.releaseYear}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Playlists Results
+                    if (matchedPlaylists.isNotEmpty() && selectedFilterTab in listOf("Top", "Playlists")) {
+                        item {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Playlists",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                            )
+                        }
+                        items(matchedPlaylists) { playlist ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        recordRecentSearch(debouncedQuery)
+                                        onPlaylistClick(playlist.id)
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(
+                                    model = playlist.coverUrl,
+                                    contentDescription = playlist.name,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${playlist.creatorName} • ${playlist.songCount} tracks",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

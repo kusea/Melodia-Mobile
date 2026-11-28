@@ -1,0 +1,184 @@
+package com.melodia.app.data.repository
+
+import androidx.work.NetworkType
+import com.melodia.app.data.local.downloads.DownloadGuardPolicy
+import com.melodia.app.data.local.downloads.DownloadedSongRecord
+import com.melodia.app.data.local.downloads.LocalDownloadStore
+import com.melodia.app.domain.repository.DownloadEnqueueOutcome
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class DownloadPolicyTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun saveAndReadDownloadedRecord_persistsAcrossStoreInstances() {
+        val dir = tempFolder.newFolder("melodia_dl")
+        val encFile = File(dir, "s_01.enc").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+
+        val store1 = LocalDownloadStore(dir)
+        val record = DownloadedSongRecord(
+            songId = "s_01",
+            title = "Midnight Echoes",
+            artist = "Aurora Waves",
+            artistId = "a_01",
+            album = "Neon Odyssey",
+            albumId = "al_01",
+            durationSec = 222,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/s_01.mp3",
+            coverUrl = "https://res.cloudinary.com/demo/image/upload/s_01.jpg",
+            isLossless = false,
+            bitrateKbps = 320,
+            lyrics = null,
+            playCount = 100L,
+            encryptedFilePath = encFile.absolutePath,
+            sizeBytes = 4L,
+            downloadedAtEpochMs = 1700000000000L
+        )
+        store1.saveRecord(record)
+
+        val store2 = LocalDownloadStore(dir)
+        val loaded = store2.getAllRecords()
+        assertEquals(1, loaded.size)
+        assertEquals("s_01", loaded.first().songId)
+        assertEquals(encFile.absolutePath, store2.getLocalFilePath("s_01"))
+    }
+
+    @Test
+    fun deleteDownloadedRecord_removesIndexEntryAndFile() {
+        val dir = tempFolder.newFolder("melodia_dl_del")
+        val encFile = File(dir, "s_02.enc").apply { writeBytes(byteArrayOf(5, 6, 7)) }
+
+        val store = LocalDownloadStore(dir)
+        store.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_02",
+                title = "Solar Flares",
+                artist = "Aurora Waves",
+                artistId = "a_01",
+                album = "Neon Odyssey",
+                albumId = "al_01",
+                durationSec = 210,
+                audioUrl = "https://res.cloudinary.com/demo/video/upload/s_02.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = encFile.absolutePath,
+                sizeBytes = 3L,
+                downloadedAtEpochMs = 1700000000000L
+            )
+        )
+        assertTrue(encFile.exists())
+
+        store.deleteRecord("s_02")
+
+        assertTrue(store.getAllRecords().isEmpty())
+        assertNull(store.getLocalFilePath("s_02"))
+        assertFalse(encFile.exists())
+    }
+
+    @Test
+    fun checkStorageGuard_rejectsWhenFreeBytesBelow200Mb() {
+        val below200Mb = 150L * 1024L * 1024L
+        val above200Mb = 250L * 1024L * 1024L
+        assertFalse(DownloadGuardPolicy.hasSufficientStorage(below200Mb))
+        assertTrue(DownloadGuardPolicy.hasSufficientStorage(above200Mb))
+    }
+
+    @Test
+    fun checkNetworkGuard_requiresUnmeteredConstraintWhenWifiOnlyTrue() {
+        assertEquals(NetworkType.UNMETERED, DownloadGuardPolicy.requiredNetworkType(isWifiOnly = true))
+        assertEquals(NetworkType.CONNECTED, DownloadGuardPolicy.requiredNetworkType(isWifiOnly = false))
+    }
+
+    @Test
+    fun checkGuestGuard_rejectsDownloadForGuestUser() {
+        assertFalse(DownloadGuardPolicy.canUserDownload(isAuthenticated = false, isGuest = false))
+        assertFalse(DownloadGuardPolicy.canUserDownload(isAuthenticated = true, isGuest = true))
+        assertTrue(DownloadGuardPolicy.canUserDownload(isAuthenticated = true, isGuest = false))
+    }
+
+    @Test
+    fun getInstance_returnsSharedSingletonAndSharesLiveUpdates() = runTest {
+        val dir = tempFolder.newFolder("melodia_singleton")
+        val encFile = File(dir, "s_99.enc").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+        val storeA = LocalDownloadStore.getInstance(dir)
+        val storeB = LocalDownloadStore.getInstance(dir)
+        assertSame(storeA, storeB)
+
+        storeB.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_99",
+                title = "Shared Track",
+                artist = "Artist",
+                artistId = "a_1",
+                album = "Album",
+                albumId = "al_1",
+                durationSec = 180,
+                audioUrl = "https://res.cloudinary.com/demo/video/upload/s_99.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = encFile.absolutePath,
+                sizeBytes = 3L,
+                downloadedAtEpochMs = 1700000000000L
+            )
+        )
+        assertEquals(listOf("s_99"), storeA.recordsFlow.first().map { it.songId })
+    }
+
+    @Test
+    fun determineEnqueueOutcome_coversAllGuards() {
+        val okFree = 500L * 1024L * 1024L
+        assertEquals(
+            DownloadEnqueueOutcome.GUEST_BLOCKED,
+            DownloadGuardPolicy.determineEnqueueOutcome(
+                isAuthenticated = true, isGuest = true, alreadyDownloaded = false,
+                freeBytes = okFree, isWifiOnly = false, isOnUnmeteredNetwork = true
+            )
+        )
+        assertEquals(
+            DownloadEnqueueOutcome.ALREADY_DOWNLOADED,
+            DownloadGuardPolicy.determineEnqueueOutcome(
+                isAuthenticated = true, isGuest = false, alreadyDownloaded = true,
+                freeBytes = okFree, isWifiOnly = false, isOnUnmeteredNetwork = true
+            )
+        )
+        assertEquals(
+            DownloadEnqueueOutcome.INSUFFICIENT_STORAGE,
+            DownloadGuardPolicy.determineEnqueueOutcome(
+                isAuthenticated = true, isGuest = false, alreadyDownloaded = false,
+                freeBytes = 50L * 1024L * 1024L, isWifiOnly = false, isOnUnmeteredNetwork = true
+            )
+        )
+        assertEquals(
+            DownloadEnqueueOutcome.WAITING_FOR_WIFI,
+            DownloadGuardPolicy.determineEnqueueOutcome(
+                isAuthenticated = true, isGuest = false, alreadyDownloaded = false,
+                freeBytes = okFree, isWifiOnly = true, isOnUnmeteredNetwork = false
+            )
+        )
+        assertEquals(
+            DownloadEnqueueOutcome.QUEUED,
+            DownloadGuardPolicy.determineEnqueueOutcome(
+                isAuthenticated = true, isGuest = false, alreadyDownloaded = false,
+                freeBytes = okFree, isWifiOnly = true, isOnUnmeteredNetwork = true
+            )
+        )
+    }
+}

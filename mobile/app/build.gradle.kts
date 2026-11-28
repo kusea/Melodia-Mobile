@@ -2,6 +2,8 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+  id("com.google.gms.google-services")
+  id("com.google.firebase.crashlytics")
 }
 
 android {
@@ -44,6 +46,17 @@ dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)
+
+  // Firebase BoM & Spark services
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.analytics)
+  implementation(libs.firebase.auth)
+  implementation(libs.firebase.firestore)
+  implementation(libs.firebase.messaging)
+  implementation(libs.firebase.crashlytics)
+  implementation(libs.kotlinx.coroutines.play.services)
+  implementation(libs.kotlinx.serialization.json)
+
 
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)
@@ -98,8 +111,6 @@ dependencies {
   // WorkManager (Background Downloads)
   implementation(libs.androidx.work.runtime.ktx)
 
-  // OkHttp & Retrofit
+  // OkHttp (Audio downloads from Cloudinary)
   implementation(libs.okhttp)
-  implementation(libs.okhttp.logging)
-  implementation(libs.retrofit)
 }
