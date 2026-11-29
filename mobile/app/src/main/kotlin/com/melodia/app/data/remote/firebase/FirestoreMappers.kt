@@ -1,9 +1,11 @@
 package com.melodia.app.data.remote.firebase
 
+import com.google.firebase.Timestamp
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import java.util.Date
 
 object FirestoreMappers {
 
@@ -13,6 +15,12 @@ object FirestoreMappers {
         isFavorite: Boolean = false,
         isDownloaded: Boolean = false
     ): Song {
+        val releaseDateMs = when (val raw = data["releaseDate"]) {
+            is Timestamp -> raw.toDate().time
+            is Date -> raw.time
+            is Number -> raw.toLong()
+            else -> null
+        }
         return Song(
             id = id,
             title = data["title"] as? String ?: "Unknown Title",
@@ -28,7 +36,8 @@ object FirestoreMappers {
             isDownloaded = isDownloaded,
             isFavorite = isFavorite,
             lyrics = data["lyrics"] as? String,
-            playCount = (data["playCount"] as? Number)?.toLong() ?: 0L
+            playCount = (data["playCount"] as? Number)?.toLong() ?: 0L,
+            releaseDateMs = releaseDateMs
         )
     }
 
@@ -44,7 +53,8 @@ object FirestoreMappers {
         "isLossless" to song.isLossless,
         "bitrateKbps" to song.bitrateKbps,
         "lyrics" to song.lyrics,
-        "playCount" to song.playCount
+        "playCount" to song.playCount,
+        "releaseDate" to song.releaseDateMs?.let { Timestamp(Date(it)) }
     )
 
     fun artistFromMap(

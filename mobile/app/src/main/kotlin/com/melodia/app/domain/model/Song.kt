@@ -15,7 +15,8 @@ data class Song(
     val isDownloaded: Boolean = false,
     val isFavorite: Boolean = false,
     val lyrics: String? = null,
-    val playCount: Long = 0L
+    val playCount: Long = 0L,
+    val releaseDateMs: Long? = null
 ) {
     val durationFormatted: String
         get() {

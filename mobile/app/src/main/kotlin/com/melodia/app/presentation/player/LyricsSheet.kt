@@ -47,12 +47,14 @@ fun LyricsSheet(
 ) {
     if (song == null) return
 
-    val lyricsList = remember(song.lyrics) {
-        parseLrc(song.lyrics ?: "")
+    val parsedLyrics = remember(song.lyrics) {
+        parseLyrics(song.lyrics ?: "")
     }
+    val lyricsList = parsedLyrics.lines
 
-    val activeIndex = remember(currentPositionMs, lyricsList) {
-        lyricsList.indexOfLast { currentPositionMs >= it.timestampMs }
+    val activeIndex = remember(currentPositionMs, parsedLyrics) {
+        if (!parsedLyrics.isSynced) -1
+        else lyricsList.indexOfLast { currentPositionMs >= it.timestampMs }
     }
 
     val listState = rememberLazyListState()
@@ -119,52 +121,75 @@ fun LyricsSheet(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                itemsIndexed(lyricsList) { index, line ->
-                    val isActive = index == activeIndex
-                    val isPast = index < activeIndex
-
-                    val textColor = when {
-                        isActive -> MaterialTheme.colorScheme.onSurface
-                        isPast -> MaterialTheme.colorScheme.onSurfaceVariant
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    }
-
-                    val fontSize = if (isActive) 24.sp else 18.sp
-                    val fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 14.dp)
-                    ) {
-                        if (isActive) {
+                if (lyricsList.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = "NOW SINGING",
-                                color = CyanAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp,
-                                modifier = Modifier
-                                    .background(CyanAccent.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                text = "No lyrics available for this track",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                    }
+                } else {
+                    itemsIndexed(lyricsList) { index, line ->
+                        val isActive = parsedLyrics.isSynced && index == activeIndex
+                        val isPast = parsedLyrics.isSynced && index < activeIndex
+
+                        val textColor = when {
+                            !parsedLyrics.isSynced -> MaterialTheme.colorScheme.onSurface
+                            isActive -> MaterialTheme.colorScheme.onSurface
+                            isPast -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         }
 
-                        Text(
-                            text = line.text,
-                            color = textColor,
-                            fontSize = fontSize,
-                            fontWeight = fontWeight,
-                            lineHeight = if (isActive) 32.sp else 24.sp
-                        )
+                        val fontSize = if (isActive) 24.sp else 18.sp
+                        val fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp)
+                        ) {
+                            if (isActive) {
+                                Text(
+                                    text = "NOW SINGING",
+                                    color = CyanAccent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    modifier = Modifier
+                                        .background(CyanAccent.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+
+                            Text(
+                                text = line.text,
+                                color = textColor,
+                                fontSize = fontSize,
+                                fontWeight = fontWeight,
+                                lineHeight = if (isActive) 32.sp else 24.sp
+                            )
+                        }
                     }
                 }
 
                 item {
                     Spacer(modifier = Modifier.height(32.dp))
                     Text(
-                        text = "Lyrics provided by Musixmatch Verified Sync\n${song.artist} • ${song.title}",
+                        text = if (parsedLyrics.isSynced) {
+                            "Lyrics provided by Musixmatch Verified Sync\n${song.artist} • ${song.title}"
+                        } else {
+                            "${song.artist} • ${song.title}"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -176,22 +201,82 @@ fun LyricsSheet(
     }
 }
 
-private fun parseLrc(lrcText: String): List<LyricLine> {
-    val lines = mutableListOf<LyricLine>()
-    val pattern = Regex("""\[(\d{2}):(\d{2})\.(\d{2})]""")
+internal data class ParsedLyrics(
+    val lines: List<LyricLine>,
+    val isSynced: Boolean
+)
 
-    lrcText.lines().forEach { line ->
-        val match = pattern.find(line)
-        if (match != null) {
-            val min = match.groupValues[1].toLongOrNull() ?: 0L
-            val sec = match.groupValues[2].toLongOrNull() ?: 0L
-            val ms = (match.groupValues[3].toLongOrNull() ?: 0L) * 10
-            val timestamp = (min * 60 + sec) * 1000 + ms
-            val text = line.substring(match.range.last + 1).trim()
+internal data class LyricsPreview(
+    val primaryLine: String,
+    val secondaryLine: String?,
+    val isCurrentLineActive: Boolean
+)
+
+internal fun buildLyricsPreview(parsed: ParsedLyrics, positionMs: Long): LyricsPreview? {
+    if (parsed.lines.isEmpty()) return null
+    if (!parsed.isSynced) {
+        return LyricsPreview(
+            primaryLine = parsed.lines[0].text,
+            secondaryLine = parsed.lines.getOrNull(1)?.text,
+            isCurrentLineActive = false
+        )
+    }
+
+    val activeIndex = parsed.lines.indexOfLast { positionMs >= it.timestampMs }
+    return if (activeIndex >= 0) {
+        LyricsPreview(
+            primaryLine = parsed.lines[activeIndex].text,
+            secondaryLine = parsed.lines.getOrNull(activeIndex + 1)?.text,
+            isCurrentLineActive = true
+        )
+    } else {
+        LyricsPreview(
+            primaryLine = parsed.lines[0].text,
+            secondaryLine = parsed.lines.getOrNull(1)?.text,
+            isCurrentLineActive = false
+        )
+    }
+}
+
+private val LRC_TAG_PATTERN = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+private val LRC_META_TAG_PATTERN = Regex("""^\[[a-zA-Z]+:.*]$""")
+
+internal fun parseLrc(lrcText: String): List<LyricLine> = parseLyrics(lrcText).lines
+
+internal fun parseLyrics(lrcText: String): ParsedLyrics {
+    if (lrcText.isBlank()) return ParsedLyrics(emptyList(), isSynced = false)
+
+    val normalized = lrcText.replace("\\r\\n", "\n").replace("\\n", "\n")
+    val syncedLines = mutableListOf<LyricLine>()
+
+    normalized.lines().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty()) return@forEach
+
+        val matches = LRC_TAG_PATTERN.findAll(line).toList()
+        if (matches.isNotEmpty()) {
+            val text = line.substring(matches.last().range.last + 1).trim()
             if (text.isNotBlank()) {
-                lines.add(LyricLine(timestamp, text))
+                matches.forEach { match ->
+                    val min = match.groupValues[1].toLongOrNull() ?: 0L
+                    val sec = match.groupValues[2].toLongOrNull() ?: 0L
+                    val fracStr = match.groupValues[3]
+                    val ms = if (fracStr.isEmpty()) 0L else fracStr.padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+                    val timestamp = (min * 60 + sec) * 1000 + ms
+                    syncedLines.add(LyricLine(timestamp, text))
+                }
             }
         }
     }
-    return lines.sortedBy { it.timestampMs }
+
+    if (syncedLines.isNotEmpty()) {
+        return ParsedLyrics(syncedLines.sortedBy { it.timestampMs }, isSynced = true)
+    }
+
+    val plainLines = normalized.lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !LRC_META_TAG_PATTERN.matches(it) }
+        .map { LyricLine(0L, it) }
+
+    return ParsedLyrics(plainLines, isSynced = false)
 }

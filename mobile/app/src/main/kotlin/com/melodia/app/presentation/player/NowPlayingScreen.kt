@@ -98,6 +98,10 @@ fun NowPlayingScreen(
 
     val displayPosition = if (isSeeking) seekPositionMs.toLong() else currentPositionMs
     val totalDuration = if (durationMs > 0) durationMs else (song.durationSec * 1000L)
+    val parsedLyrics = remember(song.lyrics) { parseLyrics(song.lyrics ?: "") }
+    val lyricsPreview = remember(parsedLyrics, displayPosition) {
+        buildLyricsPreview(parsedLyrics, displayPosition)
+    }
 
     val currentSeconds = (displayPosition / 1000).toInt()
     val remainingSeconds = ((totalDuration - displayPosition) / 1000).toInt().coerceAtLeast(0)
@@ -215,6 +219,20 @@ fun NowPlayingScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    song.releaseDateMs?.let { releaseMs ->
+                        val formattedDate = remember(releaseMs) {
+                            java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                                .format(java.util.Date(releaseMs))
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Released • $formattedDate",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 IconButton(onClick = { onToggleFavorite(song.id) }) {
@@ -359,14 +377,38 @@ fun NowPlayingScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "\"Lost in the echoes of a midnight frequency\nCan you feel the pulse across the wire?\"",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        maxLines = 2
-                    )
+                    if (lyricsPreview == null) {
+                        Text(
+                            text = "No lyrics available for this track",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = lyricsPreview.primaryLine,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = if (lyricsPreview.isCurrentLineActive) FontWeight.Bold else FontWeight.Medium,
+                                color = if (lyricsPreview.isCurrentLineActive) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!lyricsPreview.secondaryLine.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = lyricsPreview.secondaryLine,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
 

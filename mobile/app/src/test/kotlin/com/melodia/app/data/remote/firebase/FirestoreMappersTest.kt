@@ -153,4 +153,31 @@ class FirestoreMappersTest {
         assertEquals(300, playlist.durationSec)
         assertEquals(listOf("s_01", "s_02"), playlist.songs.map { it.id })
     }
+
+    @Test
+    fun songFromMapAndSongToMap_preserveOptionalReleaseDateTimestamp() {
+        val releaseInstant = java.time.Instant.parse("2026-11-29T12:30:00Z")
+        val timestamp = com.google.firebase.Timestamp(java.util.Date.from(releaseInstant))
+
+        val song = FirestoreMappers.songFromMap(
+            id = "s_rel",
+            data = mapOf(
+                "title" to "Release Track",
+                "audioUrl" to "https://res.cloudinary.com/demo/video/upload/rel.mp3",
+                "releaseDate" to timestamp
+            )
+        )
+
+        assertEquals(releaseInstant.toEpochMilli(), song.releaseDateMs)
+
+        val mappedBack = FirestoreMappers.songToMap(song)
+        assertEquals(timestamp, mappedBack["releaseDate"])
+
+        val withoutRelease = FirestoreMappers.songFromMap(
+            id = "s_norel",
+            data = mapOf("title" to "No Release", "audioUrl" to "https://example.com/a.mp3")
+        )
+        assertNull(withoutRelease.releaseDateMs)
+        assertNull(FirestoreMappers.songToMap(withoutRelease)["releaseDate"])
+    }
 }

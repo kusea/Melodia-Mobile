@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.melodia.app.data.remote.firebase.FirebaseProvider
 import com.melodia.app.data.remote.firebase.FirestoreCatalogSeeder
@@ -40,9 +41,31 @@ import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.NeonViolet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.UUID
 
 object AdminCatalogValidator {
+    private val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+    fun parseReleaseDateMillis(raw: String, zoneId: ZoneId = ZoneId.systemDefault()): Result<Long?> {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return Result.success(null)
+
+        return runCatching {
+            when {
+                clean.contains("T") -> LocalDateTime.parse(clean).atZone(zoneId).toInstant().toEpochMilli()
+                clean.contains(" ") -> LocalDateTime.parse(clean, dateTimeFormatter).atZone(zoneId).toInstant().toEpochMilli()
+                else -> LocalDate.parse(clean).atStartOfDay(zoneId).toInstant().toEpochMilli()
+            }
+        }.recoverCatching {
+            throw IllegalArgumentException("Release date must use YYYY-MM-DD or YYYY-MM-DD HH:mm")
+        }
+    }
+
     fun validateSongInput(
         title: String,
         artist: String,
@@ -75,6 +98,7 @@ fun AdminScreen(
     var artist by remember { mutableStateOf("") }
     var album by remember { mutableStateOf("") }
     var durationText by remember { mutableStateOf("210") }
+    var releaseDateText by remember { mutableStateOf("") }
     var audioUrl by remember { mutableStateOf("") }
     var coverUrl by remember { mutableStateOf("") }
     var lyrics by remember { mutableStateOf("") }
@@ -152,6 +176,13 @@ fun AdminScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
+                value = releaseDateText,
+                onValueChange = { releaseDateText = it },
+                label = { Text("Release Date (YYYY-MM-DD or YYYY-MM-DD HH:mm, optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
                 value = audioUrl,
                 onValueChange = { audioUrl = it },
                 label = { Text("Cloudinary Audio URL (https://res.cloudinary.com/...)") },
@@ -183,6 +214,12 @@ fun AdminScreen(
             Button(
                 onClick = {
                     val durationSec = durationText.toIntOrNull() ?: 0
+                    val releaseDateResult = AdminCatalogValidator.parseReleaseDateMillis(releaseDateText)
+                    if (releaseDateResult.isFailure) {
+                        statusMessage = releaseDateResult.exceptionOrNull()?.message
+                        return@Button
+                    }
+                    val releaseDateMs = releaseDateResult.getOrNull()
                     val validationError = AdminCatalogValidator.validateSongInput(
                         title = title,
                         artist = artist,
@@ -214,6 +251,7 @@ fun AdminScreen(
                                     "bitrateKbps" to 320,
                                     "lyrics" to lyrics.trim().ifBlank { null },
                                     "playCount" to 0L,
+                                    "releaseDate" to releaseDateMs?.let { Timestamp(Date(it)) },
                                     "createdAt" to FieldValue.serverTimestamp(),
                                     "updatedAt" to FieldValue.serverTimestamp()
                                 )
@@ -221,6 +259,7 @@ fun AdminScreen(
                         }.onSuccess {
                             statusMessage = "Published \"$title\" ($songId) to Firestore."
                             title = ""
+                            releaseDateText = ""
                             audioUrl = ""
                             coverUrl = ""
                             lyrics = ""

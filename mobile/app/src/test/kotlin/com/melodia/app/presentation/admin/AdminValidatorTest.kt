@@ -47,4 +47,19 @@ class AdminValidatorTest {
         )
         assertEquals("Duration must be greater than 0 seconds", badDuration)
     }
+
+    @Test
+    fun parseReleaseDateMillis_supportsBlankDateAndDateTime() {
+        val zone = java.time.ZoneId.of("UTC")
+        assertNull(AdminCatalogValidator.parseReleaseDateMillis("   ", zone).getOrThrow())
+
+        val dateOnly = AdminCatalogValidator.parseReleaseDateMillis("2026-11-29", zone).getOrThrow()
+        assertEquals(java.time.Instant.parse("2026-11-29T00:00:00Z").toEpochMilli(), dateOnly)
+
+        val dateTime = AdminCatalogValidator.parseReleaseDateMillis("2026-11-29 19:30", zone).getOrThrow()
+        assertEquals(java.time.Instant.parse("2026-11-29T19:30:00Z").toEpochMilli(), dateTime)
+
+        val invalid = AdminCatalogValidator.parseReleaseDateMillis("29/11/2026", zone)
+        assertEquals(true, invalid.isFailure)
+    }
 }
