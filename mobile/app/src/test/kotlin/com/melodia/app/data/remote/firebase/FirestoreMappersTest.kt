@@ -180,4 +180,34 @@ class FirestoreMappersTest {
         assertNull(withoutRelease.releaseDateMs)
         assertNull(FirestoreMappers.songToMap(withoutRelease)["releaseDate"])
     }
+
+    @Test
+    fun genreFromMapAndSongGenres_mapCorrectly() {
+        val genre = FirestoreMappers.genreFromMap(
+            id = "gen_1",
+            data = mapOf(
+                "name" to "Synthwave",
+                "description" to "Retro electronic",
+                "coverUrl" to "https://res.cloudinary.com/demo/image/upload/g1.jpg",
+                "songIds" to listOf("s_01", "s_02")
+            )
+        )
+        assertEquals("gen_1", genre.id)
+        assertEquals("Synthwave", genre.name)
+        assertEquals(listOf("s_01", "s_02"), genre.songIds)
+
+        val song = FirestoreMappers.songFromMap(
+            id = "s_01",
+            data = mapOf(
+                "title" to "Midnight Echoes",
+                "audioUrl" to "https://res.cloudinary.com/demo/video/upload/s1.mp3",
+                "genreIds" to listOf("gen_1"),
+                "genres" to listOf("Synthwave")
+            )
+        )
+        assertEquals(listOf("gen_1"), song.genreIds)
+        assertEquals(listOf("Synthwave"), song.genres)
+        assertEquals(listOf("gen_1"), FirestoreMappers.songToMap(song)["genreIds"])
+        assertEquals(listOf("Synthwave"), FirestoreMappers.songToMap(song)["genres"])
+    }
 }

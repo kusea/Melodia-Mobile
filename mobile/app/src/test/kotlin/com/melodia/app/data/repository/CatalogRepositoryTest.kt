@@ -3,6 +3,7 @@ package com.melodia.app.data.repository
 import com.melodia.app.data.remote.firebase.CatalogDataSource
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.model.User
@@ -94,6 +95,16 @@ private class FakeCatalogDataSource : CatalogDataSource {
     )
     val favoriteIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     val historyIdsFlow = MutableStateFlow<List<String>>(emptyList())
+    val genresFlow = MutableStateFlow(
+        listOf(
+            Genre(
+                id = "gen_synth",
+                name = "Synthwave",
+                description = "Retro synths",
+                songIds = listOf("s_01")
+            )
+        )
+    )
     var setFavoriteCalls = 0
     var appendHistoryCalls = 0
 
@@ -101,6 +112,7 @@ private class FakeCatalogDataSource : CatalogDataSource {
     override fun observeArtists(): Flow<List<Artist>> = artistsFlow.asStateFlow()
     override fun observeAlbums(): Flow<List<Album>> = albumsFlow.asStateFlow()
     override fun observeCuratedPlaylists(): Flow<List<Playlist>> = playlistsFlow.asStateFlow()
+    override fun observeGenres(): Flow<List<Genre>> = genresFlow.asStateFlow()
     override fun observeFavoriteIds(uid: String): Flow<Set<String>> = favoriteIdsFlow.asStateFlow()
     override fun observeHistorySongIds(uid: String): Flow<List<String>> = historyIdsFlow.asStateFlow()
 
@@ -182,5 +194,13 @@ class CatalogRepositoryTest {
         assertEquals(1, dataSource.appendHistoryCalls)
         val history = catalogRepository.getListeningHistory().first()
         assertEquals("s_02", history.first().id)
+    }
+
+    @Test
+    fun searchSongs_matchesByLinkedGenreNameAndHydratesFromGenresCollection() = runTest {
+        val byGenre = catalogRepository.searchSongs("synthwave").first()
+        assertEquals(listOf("s_01"), byGenre.map { it.id })
+        assertEquals(listOf("Synthwave"), byGenre.first().genres)
+        assertEquals(listOf("gen_synth"), byGenre.first().genreIds)
     }
 }

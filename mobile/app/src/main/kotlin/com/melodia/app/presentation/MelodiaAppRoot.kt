@@ -159,6 +159,7 @@ fun MelodiaAppRoot(container: AppContainer) {
     }
 
     val allSongs by container.catalogRepository.getAllSongs().collectAsState(initial = emptyList())
+    val allGenres by container.catalogRepository.getGenres().collectAsState(initial = emptyList())
     val quickPicks by container.catalogRepository.getQuickPicks().collectAsState(initial = emptyList())
     val jumpBackIn by container.catalogRepository.getJumpBackIn().collectAsState(initial = emptyList())
     val popularArtists by container.catalogRepository.getPopularArtists().collectAsState(initial = emptyList())
@@ -340,7 +341,12 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onAlbumClick = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
                         onPlaylistClick = { playlistId -> currentScreen = Screen.PlaylistDetail(playlistId) },
                         searchSongs = { q ->
-                            allSongs.filter { it.title.contains(q, true) || it.artist.contains(q, true) }
+                            allSongs.filter {
+                                it.title.contains(q, true) ||
+                                    it.artist.contains(q, true) ||
+                                    it.album.contains(q, true) ||
+                                    it.genres.any { genre -> genre.contains(q, true) }
+                            }
                         },
                         searchArtists = { q ->
                             popularArtists.filter { it.name.contains(q, true) }
@@ -353,7 +359,9 @@ fun MelodiaAppRoot(container: AppContainer) {
                         searchPlaylists = { q ->
                             curatedPlaylists.filter { it.name.contains(q, true) }
                         },
-                        catalogVersion = allSongs.size + popularArtists.size + curatedPlaylists.size
+                        genres = allGenres,
+                        allSongs = allSongs,
+                        catalogVersion = allSongs.size + popularArtists.size + curatedPlaylists.size + allGenres.size
                     )
                 }
 

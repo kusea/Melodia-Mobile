@@ -6,11 +6,13 @@ import com.google.firebase.firestore.Query
 import com.melodia.app.data.remote.mock.MockDataProvider
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
 interface CatalogDataSource {
@@ -18,6 +20,7 @@ interface CatalogDataSource {
     fun observeArtists(): Flow<List<Artist>>
     fun observeAlbums(): Flow<List<Album>>
     fun observeCuratedPlaylists(): Flow<List<Playlist>>
+    fun observeGenres(): Flow<List<Genre>> = flowOf(emptyList())
     fun observeFavoriteIds(uid: String): Flow<Set<String>>
     fun observeHistorySongIds(uid: String): Flow<List<String>>
     suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean)
@@ -87,6 +90,20 @@ class FirestoreCatalogDataSource(
                     Song(sid, "", "", "", "", "", 0, "", "")
                 }
                 FirestoreMappers.playlistFromMap(doc.id, data, placeholders)
+            }
+            trySend(list)
+        }
+        awaitClose { listener.remove() }
+    }
+
+    override fun observeGenres(): Flow<List<Genre>> = callbackFlow {
+        val listener = db.collection("genres").addSnapshotListener { snapshot, error ->
+            if (error != null || snapshot == null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            val list = snapshot.documents.mapNotNull { doc ->
+                doc.data?.let { FirestoreMappers.genreFromMap(doc.id, it) }
             }
             trySend(list)
         }

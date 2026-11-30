@@ -2,12 +2,15 @@ package com.melodia.app.presentation.admin
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -15,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,12 +36,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.melodia.app.data.remote.firebase.FirebaseProvider
 import com.melodia.app.data.remote.firebase.FirestoreCatalogSeeder
+import com.melodia.app.data.remote.firebase.FirestoreMappers
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.NeonViolet
@@ -102,8 +111,17 @@ fun AdminScreen(
     var audioUrl by remember { mutableStateOf("") }
     var coverUrl by remember { mutableStateOf("") }
     var lyrics by remember { mutableStateOf("") }
+    var availableGenres by remember { mutableStateOf<List<Genre>>(emptyList()) }
+    var selectedGenreIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        runCatching {
+            val snap = FirebaseProvider.firestore.collection("genres").get().await()
+            snap.documents.mapNotNull { doc -> doc.data?.let { FirestoreMappers.genreFromMap(doc.id, it) } }
+        }.onSuccess { availableGenres = it }
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -203,6 +221,43 @@ fun AdminScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Text(
+                text = "Genres (optional)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (availableGenres.isEmpty()) {
+                Text(
+                    text = "No genres found in Firestore yet. Create them in Web Admin -> Genres.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyRow(
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(availableGenres) { genre ->
+                        val isSelected = selectedGenreIds.contains(genre.id)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                selectedGenreIds = if (isSelected) {
+                                    selectedGenreIds - genre.id
+                                } else {
+                                    selectedGenreIds + genre.id
+                                }
+                            },
+                            label = { Text(genre.name) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NeonViolet,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
+            }
+
             statusMessage?.let { msg ->
                 Text(
                     text = msg,
@@ -235,9 +290,13 @@ fun AdminScreen(
                     scope.launch {
                         isSaving = true
                         statusMessage = null
+                        val selectedGenres = availableGenres.filter { selectedGenreIds.contains(it.id) }
                         val songId = "s_${UUID.randomUUID().toString().take(8)}"
                         runCatching {
-                            FirebaseProvider.firestore.collection("songs").document(songId).set(
+                            val db = FirebaseProvider.firestore
+                            val batch = db.batch()
+                            batch.set(
+                                db.collection("songs").document(songId),
                                 mapOf(
                                     "title" to title.trim(),
                                     "artist" to artist.trim(),
@@ -251,11 +310,23 @@ fun AdminScreen(
                                     "bitrateKbps" to 320,
                                     "lyrics" to lyrics.trim().ifBlank { null },
                                     "playCount" to 0L,
+                                    "genreIds" to selectedGenres.map { it.id },
+                                    "genres" to selectedGenres.map { it.name },
                                     "releaseDate" to releaseDateMs?.let { Timestamp(Date(it)) },
                                     "createdAt" to FieldValue.serverTimestamp(),
                                     "updatedAt" to FieldValue.serverTimestamp()
                                 )
-                            ).await()
+                            )
+                            selectedGenres.forEach { genre ->
+                                batch.update(
+                                    db.collection("genres").document(genre.id),
+                                    mapOf(
+                                        "songIds" to FieldValue.arrayUnion(songId),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                            }
+                            batch.commit().await()
                         }.onSuccess {
                             statusMessage = "Published \"$title\" ($songId) to Firestore."
                             title = ""
@@ -263,6 +334,7 @@ fun AdminScreen(
                             audioUrl = ""
                             coverUrl = ""
                             lyrics = ""
+                            selectedGenreIds = emptySet()
                         }.onFailure { err ->
                             statusMessage = "Failed: ${err.message}"
                         }

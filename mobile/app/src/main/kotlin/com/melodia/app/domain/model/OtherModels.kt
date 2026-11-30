@@ -14,6 +14,14 @@ data class Playlist(
     val songs: List<Song> = emptyList()
 )
 
+data class Genre(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val coverUrl: String = "",
+    val songIds: List<String> = emptyList()
+)
+
 data class User(
     val id: String,
     val email: String,

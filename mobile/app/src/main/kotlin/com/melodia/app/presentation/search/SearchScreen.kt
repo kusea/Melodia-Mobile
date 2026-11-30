@@ -55,6 +55,7 @@ import coil.compose.AsyncImage
 import com.melodia.app.R
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.SongItemRow
@@ -64,6 +65,15 @@ import com.melodia.app.presentation.theme.DarkSurfaceElevated
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
 import kotlinx.coroutines.delay
+
+internal fun filterSongsByGenre(songs: List<Song>, selectedGenre: Genre?): List<Song> {
+    if (selectedGenre == null) return songs
+    return songs.filter { song ->
+        song.genreIds.contains(selectedGenre.id) ||
+            selectedGenre.songIds.contains(song.id) ||
+            song.genres.any { it.equals(selectedGenre.name, ignoreCase = true) }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,14 +87,33 @@ fun SearchScreen(
     searchArtists: (String) -> List<Artist>,
     searchAlbums: (String) -> List<Album>,
     searchPlaylists: (String) -> List<Playlist>,
+    genres: List<Genre> = emptyList(),
+    allSongs: List<Song> = emptyList(),
     catalogVersion: Int = 0,
     modifier: Modifier = Modifier
 ) {
     var rawQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var selectedFilterTab by remember { mutableStateOf("Top") }
+    var selectedGenreId by remember { mutableStateOf<String?>(null) }
     var recentSearches by remember {
         mutableStateOf(listOf("Midnight Echoes", "Aurora Waves", "Synthwave Dreams"))
+    }
+
+    val availableGenreFilters = remember(genres, allSongs, catalogVersion) {
+        val fromCollection = genres
+        val existingNames = fromCollection.map { it.name.lowercase() }.toSet()
+        val extraFromSongs = allSongs
+            .flatMap { it.genres }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !existingNames.contains(it.lowercase()) }
+            .distinctBy { it.lowercase() }
+            .map { name -> Genre(id = "tag_${name.lowercase()}", name = name) }
+        fromCollection + extraFromSongs
+    }
+
+    val selectedGenre = remember(selectedGenreId, availableGenreFilters) {
+        availableGenreFilters.find { it.id == selectedGenreId }
     }
 
     // 300ms Debounce search as specified in NFR-02 & UC-04
@@ -93,10 +122,20 @@ fun SearchScreen(
         debouncedQuery = rawQuery
     }
 
-    val matchedSongs = remember(debouncedQuery, catalogVersion) { searchSongs(debouncedQuery) }
-    val matchedArtists = remember(debouncedQuery, catalogVersion) { searchArtists(debouncedQuery) }
-    val matchedAlbums = remember(debouncedQuery, catalogVersion) { searchAlbums(debouncedQuery) }
-    val matchedPlaylists = remember(debouncedQuery, catalogVersion) { searchPlaylists(debouncedQuery) }
+    val matchedSongs = remember(debouncedQuery, selectedGenre, allSongs, catalogVersion) {
+        val baseSongs = if (debouncedQuery.isBlank()) allSongs else searchSongs(debouncedQuery)
+        filterSongsByGenre(baseSongs, selectedGenre)
+    }
+    val matchedArtists = remember(debouncedQuery, catalogVersion) {
+        if (debouncedQuery.isBlank()) emptyList() else searchArtists(debouncedQuery)
+    }
+    val matchedAlbums = remember(debouncedQuery, catalogVersion) {
+        if (debouncedQuery.isBlank()) emptyList() else searchAlbums(debouncedQuery)
+    }
+    val matchedPlaylists = remember(debouncedQuery, catalogVersion) {
+        if (debouncedQuery.isBlank()) emptyList() else searchPlaylists(debouncedQuery)
+    }
+    val isFilterActive = rawQuery.isNotBlank() || selectedGenre != null
 
     fun recordRecentSearch(term: String) {
         val clean = term.trim()
@@ -170,10 +209,45 @@ fun SearchScreen(
                     ),
                     singleLine = true
                 )
+
+                if (availableGenreFilters.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedGenreId == null,
+                                onClick = { selectedGenreId = null },
+                                label = { Text("All Genres") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = CyanAccent,
+                                    selectedLabelColor = DarkBackground,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                shape = RoundedCornerShape(20.dp)
+                            )
+                        }
+                        items(availableGenreFilters) { genre ->
+                            val isSelected = selectedGenreId == genre.id
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    selectedGenreId = if (isSelected) null else genre.id
+                                },
+                                label = { Text(genre.name) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NeonViolet,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                shape = RoundedCornerShape(20.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             // Results vs Discovery Content
-            if (rawQuery.isBlank()) {
+            if (!isFilterActive) {
                 // Browse & Recent Searches (Figma Page 4)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -226,33 +300,78 @@ fun SearchScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                     }
 
-                    items(categories.chunked(2)) { pair ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            pair.forEach { (title, color) ->
-                                Card(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(90.dp)
-                                        .clickable { rawQuery = title },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.85f))
-                                ) {
-                                    Box(
+                    if (availableGenreFilters.isNotEmpty()) {
+                        val palette = listOf(
+                            Color(0xFF673AB7), Color(0xFFE91E63), Color(0xFF009688), Color(0xFF3F51B5),
+                            Color(0xFF4CAF50), Color(0xFFFF9800), Color(0xFFF44336), Color(0xFF9C27B0)
+                        )
+                        items(availableGenreFilters.chunked(2)) { pair ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                pair.forEachIndexed { idx, genre ->
+                                    val color = palette[(availableGenreFilters.indexOf(genre) + idx) % palette.size]
+                                    Card(
                                         modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(12.dp),
-                                        contentAlignment = Alignment.BottomStart
+                                            .weight(1f)
+                                            .height(90.dp)
+                                            .clickable { selectedGenreId = genre.id },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.85f))
                                     ) {
-                                        Text(
-                                            text = title,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = Color.White
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(12.dp),
+                                            contentAlignment = Alignment.BottomStart
+                                        ) {
+                                            Text(
+                                                text = genre.name,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(categories.chunked(2)) { pair ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                pair.forEach { (title, color) ->
+                                    Card(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(90.dp)
+                                            .clickable { rawQuery = title },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.85f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(12.dp),
+                                            contentAlignment = Alignment.BottomStart
+                                        ) {
+                                            Text(
+                                                text = title,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -271,7 +390,10 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = stringResource(R.string.no_results_found, rawQuery),
+                        text = stringResource(
+                            R.string.no_results_found,
+                            rawQuery.ifBlank { selectedGenre?.name ?: "" }
+                        ),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -283,10 +405,13 @@ fun SearchScreen(
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     OutlinedButton(
-                        onClick = { rawQuery = "" },
+                        onClick = {
+                            rawQuery = ""
+                            selectedGenreId = null
+                        },
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        Text("Clear Search")
+                        Text("Clear Search & Filters")
                     }
                 }
             } else {
@@ -359,10 +484,17 @@ fun SearchScreen(
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                        val genreSuffix = if (topSong.genres.isNotEmpty()) {
+                                            " • ${topSong.genres.joinToString(", ")}"
+                                        } else {
+                                            " • Song"
+                                        }
                                         Text(
-                                            text = "${topSong.artist} • Song",
+                                            text = "${topSong.artist}$genreSuffix",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }

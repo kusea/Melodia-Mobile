@@ -2,9 +2,11 @@ package com.melodia.app.domain.repository
 
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 enum class AddSongOutcome {
     ADDED,
@@ -20,6 +22,7 @@ interface CatalogRepository {
     fun getJumpBackIn(): Flow<List<Song>>
     fun getPopularArtists(): Flow<List<Artist>>
     fun getCuratedMixes(): Flow<List<Playlist>>
+    fun getGenres(): Flow<List<Genre>> = flowOf(emptyList())
     fun searchSongs(query: String): Flow<List<Song>>
     fun searchArtists(query: String): Flow<List<Artist>>
     fun searchAlbums(query: String): Flow<List<Album>>

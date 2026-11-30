@@ -4,6 +4,7 @@ import com.melodia.app.data.remote.firebase.CatalogDataSource
 import com.melodia.app.data.remote.firebase.FirestoreCatalogDataSource
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.AuthRepository
@@ -30,15 +31,28 @@ class CatalogRepositoryImpl(
             else catalogDataSource.observeFavoriteIds(user.id)
         }
 
+    private val genresFlow: Flow<List<Genre>> = catalogDataSource.observeGenres()
+
     private val songsFlow: Flow<List<Song>> = combine(
         catalogDataSource.observeSongs(),
+        genresFlow,
         favoriteIdsFlow,
         downloadedSongIdsFlow
-    ) { songs, favIds, downloadedIds ->
+    ) { songs, genres, favIds, downloadedIds ->
+        val genreById = genres.associateBy { it.id }
         songs.map { song ->
+            val linkedGenres = genres.filter { it.songIds.contains(song.id) }
+            val mergedGenreIds = (song.genreIds + linkedGenres.map { it.id }).distinct()
+            val mergedGenreNames = (
+                song.genres +
+                    song.genreIds.mapNotNull { genreById[it]?.name } +
+                    linkedGenres.map { it.name }
+                ).distinct()
             song.copy(
                 isFavorite = favIds.contains(song.id),
-                isDownloaded = downloadedIds.contains(song.id)
+                isDownloaded = downloadedIds.contains(song.id),
+                genreIds = mergedGenreIds,
+                genres = mergedGenreNames
             )
         }
     }
@@ -107,13 +121,16 @@ class CatalogRepositoryImpl(
 
     override fun getCuratedMixes(): Flow<List<Playlist>> = curatedPlaylistsFlow
 
+    override fun getGenres(): Flow<List<Genre>> = genresFlow
+
     override fun searchSongs(query: String): Flow<List<Song>> = songsFlow.map { list ->
         val q = query.trim()
         if (q.isBlank()) emptyList()
         else list.filter {
             it.title.contains(q, ignoreCase = true) ||
                 it.artist.contains(q, ignoreCase = true) ||
-                it.album.contains(q, ignoreCase = true)
+                it.album.contains(q, ignoreCase = true) ||
+                it.genres.any { genre -> genre.contains(q, ignoreCase = true) }
         }
     }
 

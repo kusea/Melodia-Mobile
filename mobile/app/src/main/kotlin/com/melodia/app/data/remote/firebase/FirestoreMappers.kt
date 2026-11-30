@@ -3,6 +3,7 @@ package com.melodia.app.data.remote.firebase
 import com.google.firebase.Timestamp
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import java.util.Date
@@ -21,6 +22,8 @@ object FirestoreMappers {
             is Number -> raw.toLong()
             else -> null
         }
+        val genreIds = (data["genreIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val genres = (data["genres"] as? List<*>)?.filterIsInstance<String>().orEmpty()
         return Song(
             id = id,
             title = data["title"] as? String ?: "Unknown Title",
@@ -37,7 +40,9 @@ object FirestoreMappers {
             isFavorite = isFavorite,
             lyrics = data["lyrics"] as? String,
             playCount = (data["playCount"] as? Number)?.toLong() ?: 0L,
-            releaseDateMs = releaseDateMs
+            releaseDateMs = releaseDateMs,
+            genreIds = genreIds,
+            genres = genres
         )
     }
 
@@ -54,8 +59,21 @@ object FirestoreMappers {
         "bitrateKbps" to song.bitrateKbps,
         "lyrics" to song.lyrics,
         "playCount" to song.playCount,
-        "releaseDate" to song.releaseDateMs?.let { Timestamp(Date(it)) }
+        "releaseDate" to song.releaseDateMs?.let { Timestamp(Date(it)) },
+        "genreIds" to song.genreIds,
+        "genres" to song.genres
     )
+
+    fun genreFromMap(id: String, data: Map<String, Any?>): Genre {
+        val songIds = (data["songIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+        return Genre(
+            id = id,
+            name = data["name"] as? String ?: "Unknown Genre",
+            description = data["description"] as? String ?: "",
+            coverUrl = data["coverUrl"] as? String ?: "",
+            songIds = songIds
+        )
+    }
 
     fun artistFromMap(
         id: String,
