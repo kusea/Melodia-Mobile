@@ -5,6 +5,15 @@ import com.melodia.app.domain.model.Song
 object PlaybackPolicy {
 
     const val GUEST_PREVIEW_LIMIT_MS = 30_000L
+    const val QUALIFIED_PLAY_THRESHOLD_MS = 30_000L
+    const val MAX_PROGRESS_TICK_DELTA_MS = 1_000L
+
+    fun qualifiedPlayThresholdMs(durationMs: Long): Long {
+        if (durationMs <= 0L || durationMs >= QUALIFIED_PLAY_THRESHOLD_MS) {
+            return QUALIFIED_PLAY_THRESHOLD_MS
+        }
+        return (durationMs * 0.8).toLong().coerceAtLeast(1_000L)
+    }
 
     fun shouldEnforceGuestPreviewLimit(isGuest: Boolean, positionMs: Long): Boolean =
         isGuest && positionMs >= GUEST_PREVIEW_LIMIT_MS
@@ -59,4 +68,41 @@ object PlaybackPolicy {
             song.audioUrl
         }
     }
+}
+
+/**
+ * Tracks accumulated active playback duration per play session and triggers at most
+ * one qualified play event once the 30s (or 80% for short tracks) threshold is reached.
+ */
+class QualifiedPlayTracker {
+    private var activeSongId: String? = null
+    private var accumulatedPlayMs: Long = 0L
+    private var recordedForCurrentSession: Boolean = false
+
+    fun startSession(songId: String) {
+        activeSongId = songId
+        accumulatedPlayMs = 0L
+        recordedForCurrentSession = false
+    }
+
+    fun onPlaybackProgress(songId: String, deltaMs: Long, durationMs: Long): Boolean {
+        if (activeSongId != songId) {
+            startSession(songId)
+        }
+        if (recordedForCurrentSession) return false
+
+        val safeDelta = deltaMs.coerceIn(0L, PlaybackPolicy.MAX_PROGRESS_TICK_DELTA_MS)
+        accumulatedPlayMs += safeDelta
+
+        val threshold = PlaybackPolicy.qualifiedPlayThresholdMs(durationMs)
+        if (accumulatedPlayMs >= threshold) {
+            recordedForCurrentSession = true
+            return true
+        }
+        return false
+    }
+
+    fun currentAccumulatedMs(): Long = accumulatedPlayMs
+
+    fun hasRecordedCurrentSession(): Boolean = recordedForCurrentSession
 }

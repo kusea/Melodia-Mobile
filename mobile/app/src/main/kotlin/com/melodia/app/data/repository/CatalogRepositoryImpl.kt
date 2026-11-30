@@ -186,4 +186,14 @@ class CatalogRepositoryImpl(
         if (user.isGuest) return
         catalogDataSource.appendHistory(user.id, songId)
     }
+
+    override suspend fun recordQualifiedPlay(song: Song) {
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+        catalogDataSource.recordQualifiedPlay(
+            uid = user.id,
+            songId = song.id,
+            artistId = song.artistId
+        )
+    }
 }

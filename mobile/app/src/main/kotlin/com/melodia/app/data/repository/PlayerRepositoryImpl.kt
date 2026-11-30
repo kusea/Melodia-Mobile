@@ -3,6 +3,7 @@ package com.melodia.app.data.repository
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -33,7 +34,8 @@ class PlayerRepositoryImpl(
     private val authRepository: AuthRepository,
     private val catalogRepository: CatalogRepository,
     private val resolveLocalEncryptedPath: (String) -> String? = { null },
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
 ) : PlayerRepository {
 
     private var mediaController: MediaController? = null
@@ -71,6 +73,7 @@ class PlayerRepositoryImpl(
 
     private var progressTrackingJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private val qualifiedPlayTracker = QualifiedPlayTracker()
 
     init {
         connectController()
@@ -94,6 +97,7 @@ class PlayerRepositoryImpl(
                                 _durationMs.value = controller.duration.coerceAtLeast(0L)
                             } else if (playbackState == Player.STATE_ENDED) {
                                 if (_isRepeatEnabled.value) {
+                                    _currentSong.value?.let { qualifiedPlayTracker.startSession(it.id) }
                                     controller.seekTo(0)
                                     controller.play()
                                 } else {
@@ -118,9 +122,14 @@ class PlayerRepositoryImpl(
     private fun startProgressTracking() {
         progressTrackingJob?.cancel()
         progressTrackingJob = scope.launch {
+            var lastTickElapsedMs = elapsedRealtimeProvider()
             while (isActive) {
                 val controller = mediaController ?: break
                 if (!controller.isPlaying) break
+                val nowElapsedMs = elapsedRealtimeProvider()
+                val deltaMs = nowElapsedMs - lastTickElapsedMs
+                lastTickElapsedMs = nowElapsedMs
+
                 val pos = controller.currentPosition
                 _currentPositionMs.value = pos
                 _durationMs.value = controller.duration.coerceAtLeast(0L)
@@ -132,6 +141,18 @@ class PlayerRepositoryImpl(
                     _isPlaying.value = false
                     _guestPreviewReached.value = true
                     break
+                }
+
+                val activeSong = _currentSong.value
+                val effectiveDurationMs = controller.duration.coerceAtLeast(
+                    (activeSong?.durationSec ?: 0) * 1000L
+                )
+                if (!isGuest && activeSong != null &&
+                    qualifiedPlayTracker.onPlaybackProgress(activeSong.id, deltaMs, effectiveDurationMs)
+                ) {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { catalogRepository.recordQualifiedPlay(activeSong) }
+                    }
                 }
                 delay(250)
             }
@@ -148,6 +169,7 @@ class PlayerRepositoryImpl(
         _currentQueue.value = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
         _guestPreviewReached.value = false
         _playbackError.value = null
+        qualifiedPlayTracker.startSession(song.id)
 
         scope.launch(Dispatchers.IO) {
             runCatching { catalogRepository.recordPlayHistory(song.id) }

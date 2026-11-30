@@ -34,6 +34,7 @@ interface CatalogRepository {
     suspend fun toggleFavorite(songId: String)
     fun getListeningHistory(): Flow<List<Song>>
     suspend fun recordPlayHistory(songId: String)
+    suspend fun recordQualifiedPlay(song: Song) {}
 }
 
 interface PlaylistRepository {

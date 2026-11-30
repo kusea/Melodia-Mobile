@@ -107,6 +107,8 @@ private class FakeCatalogDataSource : CatalogDataSource {
     )
     var setFavoriteCalls = 0
     var appendHistoryCalls = 0
+    var recordQualifiedPlayCalls = 0
+    var lastQualifiedPlayTriple: Triple<String, String, String>? = null
 
     override fun observeSongs(): Flow<List<Song>> = songsFlow.asStateFlow()
     override fun observeArtists(): Flow<List<Artist>> = artistsFlow.asStateFlow()
@@ -128,6 +130,11 @@ private class FakeCatalogDataSource : CatalogDataSource {
     override suspend fun appendHistory(uid: String, songId: String) {
         appendHistoryCalls++
         historyIdsFlow.value = listOf(songId) + historyIdsFlow.value.filterNot { it == songId }
+    }
+
+    override suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {
+        recordQualifiedPlayCalls++
+        lastQualifiedPlayTriple = Triple(uid, songId, artistId)
     }
 }
 
@@ -202,5 +209,17 @@ class CatalogRepositoryTest {
         assertEquals(listOf("s_01"), byGenre.map { it.id })
         assertEquals(listOf("Synthwave"), byGenre.first().genres)
         assertEquals(listOf("gen_synth"), byGenre.first().genreIds)
+    }
+
+    @Test
+    fun recordQualifiedPlay_recordsSongAndArtistForAuthenticatedUser_andSkipsGuest() = runTest {
+        val song = dataSource.songsFlow.value.first()
+        catalogRepository.recordQualifiedPlay(song)
+        assertEquals(1, dataSource.recordQualifiedPlayCalls)
+        assertEquals(Triple("u_1", "s_01", "a_01"), dataSource.lastQualifiedPlayTriple)
+
+        authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
+        catalogRepository.recordQualifiedPlay(song)
+        assertEquals(1, dataSource.recordQualifiedPlayCalls)
     }
 }

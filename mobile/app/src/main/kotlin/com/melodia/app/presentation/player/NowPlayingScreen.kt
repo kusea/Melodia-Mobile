@@ -225,7 +225,7 @@ fun NowPlayingScreen(
                     )
                     song.releaseDateMs?.let { releaseMs ->
                         val formattedDate = remember(releaseMs) {
-                            java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                            java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())
                                 .format(java.util.Date(releaseMs))
                         }
                         Spacer(modifier = Modifier.height(2.dp))

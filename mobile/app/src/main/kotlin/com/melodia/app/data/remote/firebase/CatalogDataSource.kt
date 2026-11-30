@@ -25,6 +25,7 @@ interface CatalogDataSource {
     fun observeHistorySongIds(uid: String): Flow<List<String>>
     suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean)
     suspend fun appendHistory(uid: String, songId: String)
+    suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {}
 }
 
 class FirestoreCatalogDataSource(
@@ -166,5 +167,69 @@ class FirestoreCatalogDataSource(
                     "playedAt" to FieldValue.serverTimestamp()
                 )
             )
+    }
+
+    override suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {
+        val currentMonth = MonthlyListenersFormatter.currentUtcYearMonth()
+        val songRef = db.collection("songs").document(songId)
+
+        db.runTransaction { tx ->
+            val songSnap = tx.get(songRef)
+            if (!songSnap.exists()) return@runTransaction null
+
+            val effectiveArtistId = artistId.ifBlank { songSnap.getString("artistId").orEmpty() }
+            val artistRef = if (effectiveArtistId.isNotBlank()) {
+                db.collection("artists").document(effectiveArtistId)
+            } else {
+                null
+            }
+            val listenerRef = artistRef
+                ?.collection("listenerMonths")
+                ?.document(currentMonth)
+                ?.collection("listeners")
+                ?.document(uid)
+
+            val artistSnap = artistRef?.let { tx.get(it) }
+            val listenerSnap = listenerRef?.let { tx.get(it) }
+
+            val currentPlayCount = (songSnap.getLong("playCount") ?: 0L).coerceAtLeast(0L)
+            tx.update(
+                songRef,
+                mapOf(
+                    "playCount" to (currentPlayCount + 1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            if (artistRef != null && artistSnap != null && artistSnap.exists() &&
+                listenerRef != null && listenerSnap != null && !listenerSnap.exists()
+            ) {
+                val nextState = MonthlyListenersFormatter.computeNextState(
+                    storedLabel = artistSnap.getString("monthlyListeners"),
+                    storedCount = artistSnap.getLong("monthlyListenersCount"),
+                    storedMonth = artistSnap.getString("monthlyListenersMonth"),
+                    currentMonth = currentMonth
+                )
+                tx.set(
+                    listenerRef,
+                    mapOf(
+                        "uid" to uid,
+                        "songId" to songId,
+                        "month" to currentMonth,
+                        "listenedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    artistRef,
+                    mapOf(
+                        "monthlyListeners" to nextState.formattedLabel,
+                        "monthlyListenersCount" to nextState.count,
+                        "monthlyListenersMonth" to nextState.month,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            null
+        }.await()
     }
 }

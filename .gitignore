@@ -25,3 +25,6 @@ docs/superpowers/
 firebase-debug.log
 firestore-debug.log
 firebase-debug.*.log
+
+# Mock data and feature gap
+MOCK_DATA_AND_FEATURE_GAP_AUDIT.md

@@ -87,4 +87,53 @@ class PlayerLogicTest {
         // Shuffle picks another index even when not at end of queue
         assertEquals(2, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 0, isShuffle = true, isRepeat = false, randomPick = 2))
     }
+
+    @Test
+    fun qualifiedPlayThresholdMs_uses30sDefaultAnd80PercentForShortTracks() {
+        assertEquals(30_000L, PlaybackPolicy.qualifiedPlayThresholdMs(222_000L))
+        assertEquals(30_000L, PlaybackPolicy.qualifiedPlayThresholdMs(30_000L))
+        assertEquals(30_000L, PlaybackPolicy.qualifiedPlayThresholdMs(0L))
+        assertEquals(16_000L, PlaybackPolicy.qualifiedPlayThresholdMs(20_000L))
+        assertEquals(1_000L, PlaybackPolicy.qualifiedPlayThresholdMs(800L))
+    }
+
+    @Test
+    fun qualifiedPlayTracker_triggersOnceAt30Seconds_andResetsOnNewSession() {
+        val tracker = QualifiedPlayTracker()
+        tracker.startSession("s_01")
+
+        // 119 ticks * 250ms = 29,750ms -> not yet qualified
+        repeat(119) {
+            assertFalse(tracker.onPlaybackProgress("s_01", deltaMs = 250L, durationMs = 200_000L))
+        }
+        assertEquals(29_750L, tracker.currentAccumulatedMs())
+        assertFalse(tracker.hasRecordedCurrentSession())
+
+        // 120th tick reaches 30,000ms -> triggers once
+        assertTrue(tracker.onPlaybackProgress("s_01", deltaMs = 250L, durationMs = 200_000L))
+        assertTrue(tracker.hasRecordedCurrentSession())
+
+        // Subsequent progress in the same session never triggers again
+        repeat(20) {
+            assertFalse(tracker.onPlaybackProgress("s_01", deltaMs = 250L, durationMs = 200_000L))
+        }
+
+        // Starting a new session (e.g. repeat or re-selecting song) allows another count after 30s
+        tracker.startSession("s_01")
+        assertFalse(tracker.hasRecordedCurrentSession())
+        repeat(119) {
+            assertFalse(tracker.onPlaybackProgress("s_01", deltaMs = 250L, durationMs = 200_000L))
+        }
+        assertTrue(tracker.onPlaybackProgress("s_01", deltaMs = 250L, durationMs = 200_000L))
+    }
+
+    @Test
+    fun qualifiedPlayTracker_capsLargeDelta_soSeekOrSleepCannotFake30sInOneTick() {
+        val tracker = QualifiedPlayTracker()
+        tracker.startSession("s_01")
+
+        // Even if wall clock jumped 60s in a single tick, delta is capped at MAX_PROGRESS_TICK_DELTA_MS (1000ms)
+        assertFalse(tracker.onPlaybackProgress("s_01", deltaMs = 60_000L, durationMs = 180_000L))
+        assertEquals(PlaybackPolicy.MAX_PROGRESS_TICK_DELTA_MS, tracker.currentAccumulatedMs())
+    }
 }
