@@ -17,6 +17,7 @@ interface AuthGateway {
     suspend fun signInAnonymously(): Result<User>
     suspend fun fetchUserProfile(uid: String): User?
     suspend fun savePreferredGenres(uid: String, genres: List<String>)
+    suspend fun requestArtistRole(uid: String, artistName: String): Result<Unit> = Result.failure(UnsupportedOperationException())
     suspend fun signOut()
 }
 
@@ -167,7 +168,10 @@ class FirebaseAuthGateway(
                     avatarUrl = snapshot.getString("avatarUrl").orEmpty(),
                     isGuest = false,
                     role = snapshot.getString("role") ?: "user",
-                    preferredGenres = genres
+                    preferredGenres = genres,
+                    artistId = snapshot.getString("artistId"),
+                    artistRequestStatus = snapshot.getString("artistRequestStatus") ?: "none",
+                    requestedArtistName = snapshot.getString("requestedArtistName")
                 )
             }
         } catch (e: IllegalStateException) {
@@ -192,6 +196,22 @@ class FirebaseAuthGateway(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
+    }
+
+    override suspend fun requestArtistRole(uid: String, artistName: String): Result<Unit> {
+        val cleanName = artistName.trim()
+        if (cleanName.isBlank() || cleanName.length > 200) {
+            return Result.failure(IllegalArgumentException("Artist name must be between 1 and 200 characters"))
+        }
+        return runCatching {
+            firestore.collection("users").document(uid).update(
+                mapOf(
+                    "artistRequestStatus" to "pending",
+                    "requestedArtistName" to cleanName,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }.map { }
     }
 
     override suspend fun signOut() {

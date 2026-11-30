@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -75,6 +77,7 @@ fun SettingsScreen(
     onOfflineModeChange: (Boolean) -> Unit = {},
     onClearCache: () -> Unit = {},
     onOpenAdmin: () -> Unit = {},
+    onRequestArtistRole: (String) -> Unit = {},
     onBack: () -> Unit,
     onLogout: () -> Unit,
     onOpenAuth: () -> Unit,
@@ -82,6 +85,8 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var fontScaleSupport by remember { mutableStateOf(true) }
+    var showArtistRequestDialog by remember { mutableStateOf(false) }
+    var artistStageNameInput by remember { mutableStateOf(currentUser?.displayName.orEmpty()) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -151,14 +156,25 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            val badgeLabel = when {
+                                currentUser?.isGuest == true -> "GUEST"
+                                currentUser?.role == "admin" -> "ADMIN"
+                                currentUser?.role == "artist" -> "ARTIST"
+                                else -> "PREMIUM"
+                            }
+                            val badgeColor = when {
+                                currentUser?.isGuest == true -> CyanAccent
+                                currentUser?.role == "artist" -> NeonViolet
+                                else -> HiResGold
+                            }
                             Text(
-                                text = if (currentUser?.isGuest == true) "GUEST" else "PREMIUM",
-                                color = if (currentUser?.isGuest == true) CyanAccent else HiResGold,
+                                text = badgeLabel,
+                                color = badgeColor,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .background(
-                                        (if (currentUser?.isGuest == true) CyanAccent else HiResGold).copy(alpha = 0.15f),
+                                        badgeColor.copy(alpha = 0.15f),
                                         RoundedCornerShape(4.dp)
                                     )
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -378,21 +394,86 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Auth / Logout Button
+            // Auth / Role & Artist Verification Section
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (currentUser?.role == "admin") {
+                if (currentUser?.role == "admin" || currentUser?.role == "artist") {
                     Button(
                         onClick = onOpenAdmin,
                         colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Open Admin Catalog Manager", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (currentUser.role == "admin") "Open Admin Catalog Manager" else "Open Artist Studio",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                } else if (currentUser != null && !currentUser.isGuest && currentUser.role == "user") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Creator / Artist Verification",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            when (currentUser.artistRequestStatus) {
+                                "pending" -> {
+                                    Text(
+                                        text = "Pending Admin approval for \"${currentUser.requestedArtistName ?: currentUser.displayName}\".",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CyanAccent
+                                    )
+                                }
+                                "rejected" -> {
+                                    Text(
+                                        text = "Your previous artist request was declined. You can submit a new request.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            artistStageNameInput = currentUser.requestedArtistName ?: currentUser.displayName
+                                            showArtistRequestDialog = true
+                                        },
+                                        shape = RoundedCornerShape(20.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Apply Again as Artist")
+                                    }
+                                }
+                                else -> {
+                                    Text(
+                                        text = "Want to publish your own tracks and albums? Request an Artist account (requires Admin approval).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            artistStageNameInput = currentUser.displayName
+                                            showArtistRequestDialog = true
+                                        },
+                                        shape = RoundedCornerShape(20.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Request Artist Account")
+                                    }
+                                }
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
@@ -423,6 +504,47 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showArtistRequestDialog) {
+        AlertDialog(
+            onDismissRequest = { showArtistRequestDialog = false },
+            title = { Text("Request Artist Account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter your artist / stage name. An administrator will review and approve your profile.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = artistStageNameInput,
+                        onValueChange = { artistStageNameInput = it },
+                        label = { Text("Artist / Stage Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val name = artistStageNameInput.trim()
+                        if (name.isNotEmpty()) {
+                            showArtistRequestDialog = false
+                            onRequestArtistRole(name)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
+                ) {
+                    Text("Submit Request")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showArtistRequestDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

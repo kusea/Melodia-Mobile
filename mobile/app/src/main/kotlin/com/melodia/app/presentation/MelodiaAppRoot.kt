@@ -525,12 +525,32 @@ fun MelodiaAppRoot(container: AppContainer) {
                 }
 
                 is Screen.ArtistDetail -> {
-                    val artist = popularArtists.find { it.id == screen.artistId }
+                    val matchedArtist = popularArtists.find { it.id == screen.artistId }
+                        ?: popularArtists.find { it.name.equals(screen.artistId, ignoreCase = true) }
+                        ?: run {
+                            val artistSongs = allSongs.filter {
+                                it.artistId == screen.artistId || it.artist.equals(screen.artistId, ignoreCase = true)
+                            }
+                            val artistAlbums = allAlbums.filter {
+                                it.artistId == screen.artistId || it.artist.equals(screen.artistId, ignoreCase = true)
+                            }
+                            if (artistSongs.isEmpty() && artistAlbums.isEmpty()) null
+                            else com.melodia.app.domain.model.Artist(
+                                id = screen.artistId,
+                                name = artistSongs.firstOrNull()?.artist ?: artistAlbums.firstOrNull()?.artist ?: "Artist",
+                                bio = "",
+                                imageUrl = artistSongs.firstOrNull()?.coverUrl ?: artistAlbums.firstOrNull()?.coverUrl.orEmpty(),
+                                monthlyListeners = "0",
+                                isVerified = false,
+                                topSongs = artistSongs,
+                                albums = artistAlbums
+                            )
+                        }
                     ArtistDetailScreen(
-                        artist = artist,
+                        artist = matchedArtist,
                         onBack = { currentScreen = Screen.Home },
                         onSongClick = { song ->
-                            playWithOfflineGuard(song, artist?.topSongs ?: listOf(song))
+                            playWithOfflineGuard(song, matchedArtist?.topSongs ?: listOf(song))
                         },
                         onSongMoreClick = { song -> actionSheetSong = song }
                     )
@@ -545,7 +565,8 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onSongClick = { song ->
                             playWithOfflineGuard(song, album?.songs ?: listOf(song))
                         },
-                        onSongMoreClick = { song -> actionSheetSong = song }
+                        onSongMoreClick = { song -> actionSheetSong = song },
+                        onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) }
                     )
                 }
 
@@ -584,6 +605,17 @@ fun MelodiaAppRoot(container: AppContainer) {
                             runCatching { context.cacheDir.deleteRecursively() }
                         },
                         onOpenAdmin = { currentScreen = Screen.Admin },
+                        onRequestArtistRole = { stageName ->
+                            scope.launch {
+                                container.authRepository.requestArtistRole(stageName)
+                                    .onSuccess {
+                                        snackbarHostState.showSnackbar("Artist request submitted for \"$stageName\". Waiting for Admin approval.")
+                                    }
+                                    .onFailure { err ->
+                                        snackbarHostState.showSnackbar(err.message ?: "Could not submit artist request")
+                                    }
+                            }
+                        },
                         onBack = { currentScreen = Screen.Home },
                         onLogout = {
                             scope.launch {
@@ -597,7 +629,8 @@ fun MelodiaAppRoot(container: AppContainer) {
 
                 is Screen.Admin -> {
                     AdminScreen(
-                        onBack = { currentScreen = Screen.Settings }
+                        onBack = { currentScreen = Screen.Settings },
+                        currentUser = currentUser
                     )
                 }
 
@@ -681,7 +714,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                     },
                     onOpenQueue = { showQueueSheet = true },
                     onOpenSleepTimer = { showSleepTimerSheet = true },
-                    onOpenLyrics = { showLyricsSheet = true }
+                    onOpenLyrics = { showLyricsSheet = true },
+                    onArtistClick = { artistId ->
+                        isNowPlayingExpanded = false
+                        currentScreen = Screen.ArtistDetail(artistId)
+                    }
                 )
             }
         }

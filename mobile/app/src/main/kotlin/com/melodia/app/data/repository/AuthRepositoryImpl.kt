@@ -97,4 +97,24 @@ class AuthRepositoryImpl(
             authGateway.savePreferredGenres(current.id, genres)
         }
     }
+
+    override suspend fun requestArtistRole(artistName: String): Result<Unit> {
+        val current = currentUserFlow.value
+            ?: return Result.failure(IllegalStateException("Sign in required"))
+        if (current.isGuest) {
+            return Result.failure(IllegalStateException("Sign in required to apply as an Artist"))
+        }
+        val cleanName = artistName.trim()
+        if (cleanName.isBlank() || cleanName.length > 200) {
+            return Result.failure(IllegalArgumentException("Artist name must be between 1 and 200 characters"))
+        }
+        val result = authGateway.requestArtistRole(current.id, cleanName)
+        result.onSuccess {
+            currentUserFlow.value = current.copy(
+                artistRequestStatus = "pending",
+                requestedArtistName = cleanName
+            )
+        }
+        return result
+    }
 }

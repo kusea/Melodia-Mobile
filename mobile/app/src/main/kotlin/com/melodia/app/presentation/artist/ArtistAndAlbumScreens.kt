@@ -1,6 +1,7 @@
 package com.melodia.app.presentation.artist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -107,15 +108,17 @@ fun ArtistDetailScreen(
             item {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Verified,
-                            contentDescription = "Verified",
-                            tint = CyanAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        if (artist.isVerified) {
+                            Icon(
+                                imageVector = Icons.Default.Verified,
+                                contentDescription = "Verified",
+                                tint = CyanAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
                         Text(
-                            text = "VERIFIED ARTIST",
+                            text = if (artist.isVerified) "VERIFIED ARTIST" else "ARTIST",
                             color = CyanAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -206,6 +209,7 @@ fun AlbumDetailScreen(
     onBack: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
+    onArtistClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (album == null) return
@@ -266,7 +270,15 @@ fun AlbumDetailScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${album.artist} • ${album.releaseYear} • ${album.trackCount} songs",
+                        text = album.artist,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = CyanAccent,
+                        modifier = Modifier.clickable {
+                            onArtistClick(album.artistId.ifBlank { album.artist })
+                        }
+                    )
+                    Text(
+                        text = "${album.releaseYear} • ${album.trackCount} songs",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

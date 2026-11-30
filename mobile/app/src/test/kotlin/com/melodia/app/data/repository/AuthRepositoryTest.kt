@@ -21,6 +21,7 @@ private class FakeAuthGateway : AuthGateway {
     var signInCalled = false
     var registerCalled = false
     var savedGenres: Pair<String, List<String>>? = null
+    var requestedArtist: Pair<String, String>? = null
 
     override fun currentUserId(): String? = signedInUser?.id
 
@@ -64,6 +65,11 @@ private class FakeAuthGateway : AuthGateway {
 
     override suspend fun savePreferredGenres(uid: String, genres: List<String>) {
         savedGenres = uid to genres
+    }
+
+    override suspend fun requestArtistRole(uid: String, artistName: String): Result<Unit> {
+        requestedArtist = uid to artistName
+        return Result.success(Unit)
     }
 
     override suspend fun signOut() {
@@ -166,5 +172,21 @@ class AuthRepositoryTest {
         val user = authRepository.getCurrentUser().first()
         assertEquals(genres, user?.preferredGenres)
         assertEquals(user!!.id to genres, gateway.savedGenres)
+    }
+
+    @Test
+    fun requestArtistRole_blocksGuestAndBlankName_andUpdatesSignedInUserToPending() = runTest {
+        authRepository.loginAsGuest()
+        assertTrue(authRepository.requestArtistRole("DJ Guest").isFailure)
+
+        authRepository.login("user@test.com", "validPass123")
+        assertTrue(authRepository.requestArtistRole("   ").isFailure)
+
+        val result = authRepository.requestArtistRole("Aurora Waves")
+        assertTrue(result.isSuccess)
+        val user = authRepository.getCurrentUser().first()
+        assertEquals("pending", user?.artistRequestStatus)
+        assertEquals("Aurora Waves", user?.requestedArtistName)
+        assertEquals(user!!.id to "Aurora Waves", gateway.requestedArtist)
     }
 }

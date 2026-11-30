@@ -29,7 +29,10 @@ data class User(
     val avatarUrl: String = "",
     val isGuest: Boolean = false,
     val role: String = "user",
-    val preferredGenres: List<String> = emptyList()
+    val preferredGenres: List<String> = emptyList(),
+    val artistId: String? = null,
+    val artistRequestStatus: String = "none",
+    val requestedArtistName: String? = null
 )
 
 data class LyricLine(

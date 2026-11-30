@@ -160,7 +160,7 @@ fun SongActionSheet(
                 icon = Icons.Default.Person,
                 title = stringResource(R.string.action_view_artist),
                 onClick = {
-                    onViewArtist(song.artistId)
+                    onViewArtist(song.artistId.ifBlank { song.artist })
                     onDismiss()
                 }
             )

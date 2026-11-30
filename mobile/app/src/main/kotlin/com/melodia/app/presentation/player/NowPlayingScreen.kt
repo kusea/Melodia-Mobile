@@ -89,6 +89,7 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenLyrics: () -> Unit,
+    onArtistClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (song == null) return
@@ -215,9 +216,12 @@ fun NowPlayingScreen(
                     Text(
                         text = song.artist,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = CyanAccent,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            onArtistClick(song.artistId.ifBlank { song.artist })
+                        }
                     )
                     song.releaseDateMs?.let { releaseMs ->
                         val formattedDate = remember(releaseMs) {

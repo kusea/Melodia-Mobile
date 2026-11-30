@@ -22,6 +22,7 @@ interface AuthRepository {
     suspend fun loginAsGuest(): User
     suspend fun logout()
     suspend fun savePreferredGenres(genres: List<String>)
+    suspend fun requestArtistRole(artistName: String): Result<Unit> = Result.failure(UnsupportedOperationException())
 }
 
 interface DownloadRepository {
