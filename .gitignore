@@ -20,3 +20,8 @@ Thumbs.db
 # AI assistant local artifacts (tùy chọn)
 .github/modernize/
 docs/superpowers/
+
+# Firebase local emulator data
+firebase-debug.log
+firestore-debug.log
+firebase-debug.*.log

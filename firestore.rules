@@ -22,6 +22,10 @@ service cloud.firestore {
     //   - bitrateKbps: int (required, 0..10000)
     //   - lyrics: string | null (optional, <= 20000 chars)
     //   - playCount: int (required, >= 0)
+    //   - releaseDate: timestamp | null (optional)
+    //   - genreIds: list (optional, <= 20 items)
+    //   - genres: list (optional, <= 20 items)
+    //   - ownerUid: string | null (optional, 0..128 chars, immutable if set)
     //   - createdAt: timestamp (optional, immutable if set)
     //   - updatedAt: timestamp (optional)
     //
@@ -64,15 +68,28 @@ service cloud.firestore {
     //   - createdAt: timestamp (optional, immutable if set)
     //   - updatedAt: timestamp (optional)
     //
+    // Collection: genres
+    // Document ID: {genreId}
+    // Fields:
+    //   - name: string (required, 1..100 chars)
+    //   - description: string (required, 0..1000 chars)
+    //   - coverUrl: string (required, empty or valid http/https URL, <= 2048 chars)
+    //   - songIds: list (required, <= 500 items)
+    //   - createdAt: timestamp (optional, immutable if set)
+    //   - updatedAt: timestamp (optional)
+    //
     // Collection: users
     // Document ID: {uid} (matches Firebase Auth UID)
     // Fields:
     //   - email: string (required, valid email, <= 254 chars, immutable)
     //   - displayName: string (required, 1..100 chars)
-    //   - role: string (required, 'user' | 'admin'; 'user' on self-create; admin-only update)
+    //   - role: string (required, 'user' | 'artist' | 'admin'; 'user' on self-create; admin-only update)
     //   - status: string (required, 'active' | 'suspended' | 'deactivated'; 'active' on self-create; admin-only update)
     //   - preferredGenres: list (required, <= 30 items)
     //   - avatarUrl: string | null (optional, empty or valid http/https URL, <= 2048 chars)
+    //   - artistId: string | null (optional, 0..100 chars; admin-only update)
+    //   - artistRequestStatus: string | null (optional, 'none' | 'pending' | 'approved' | 'rejected')
+    //   - requestedArtistName: string | null (optional, 0..200 chars)
     //   - createdAt: timestamp (optional, immutable if set)
     //   - updatedAt: timestamp (optional)
     //
@@ -128,6 +145,17 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    function isArtist() {
+      return isNonAnonymous() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'artist' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('status', 'active') == 'active';
+    }
+
+    function callerArtistId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('artistId', '');
+    }
+
     function isActiveUserIfPresent(userId) {
       return !exists(/databases/$(database)/documents/users/$(userId)) ||
         get(/databases/$(database)/documents/users/$(userId)).data.get('status', 'active') == 'active';
@@ -181,8 +209,18 @@ service cloud.firestore {
       return listVal is list && listVal.size() <= maxSize;
     }
 
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || isValidList(data[field], maxSize);
+    }
+
     function isValidOptionalTimestamp(data, field) {
       return !(field in data) || data[field] is timestamp;
+    }
+
+    function isValidNullableTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp;
     }
 
     function isValidOptionalBool(data, field) {
@@ -214,7 +252,8 @@ service cloud.firestore {
         hasOnlyAllowedFields([
           'title', 'artist', 'artistId', 'album', 'albumId',
           'durationSec', 'audioUrl', 'coverUrl', 'isLossless',
-          'bitrateKbps', 'lyrics', 'playCount', 'createdAt', 'updatedAt'
+          'bitrateKbps', 'lyrics', 'playCount', 'releaseDate',
+          'genreIds', 'genres', 'ownerUid', 'createdAt', 'updatedAt'
         ]) &&
         isStringWithLength(data.title, 1, 200) &&
         isStringWithLength(data.artist, 1, 200) &&
@@ -228,6 +267,10 @@ service cloud.firestore {
         data.bitrateKbps is int && data.bitrateKbps >= 0 && data.bitrateKbps <= 10000 &&
         isValidNullableString(data, 'lyrics', 0, 20000) &&
         data.playCount is int && data.playCount >= 0 &&
+        isValidNullableTimestamp(data, 'releaseDate') &&
+        isValidOptionalList(data, 'genreIds', 20) &&
+        isValidOptionalList(data, 'genres', 20) &&
+        isValidNullableString(data, 'ownerUid', 0, 128) &&
         isValidOptionalTimestamp(data, 'createdAt') &&
         isValidOptionalTimestamp(data, 'updatedAt');
     }
@@ -291,20 +334,39 @@ service cloud.firestore {
         isValidOptionalTimestamp(data, 'updatedAt');
     }
 
+    function isValidGenre(data) {
+      return hasRequiredFields(['name', 'description', 'coverUrl', 'songIds']) &&
+        hasOnlyAllowedFields([
+          'name', 'description', 'coverUrl', 'songIds', 'createdAt', 'updatedAt'
+        ]) &&
+        isStringWithLength(data.name, 1, 100) &&
+        isStringWithLength(data.description, 0, 1000) &&
+        isEmptyOrValidUrl(data.coverUrl) &&
+        isValidList(data.songIds, 500) &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
     function isValidUser(data) {
       return hasRequiredFields([
           'email', 'displayName', 'role', 'status', 'preferredGenres'
         ]) &&
         hasOnlyAllowedFields([
           'email', 'displayName', 'role', 'status', 'preferredGenres',
-          'avatarUrl', 'createdAt', 'updatedAt'
+          'avatarUrl', 'artistId', 'artistRequestStatus',
+          'requestedArtistName', 'createdAt', 'updatedAt'
         ]) &&
         isValidEmail(data.email) &&
         isStringWithLength(data.displayName, 1, 100) &&
-        data.role in ['user', 'admin'] &&
+        data.role in ['user', 'artist', 'admin'] &&
         data.status in ['active', 'suspended', 'deactivated'] &&
         isValidList(data.preferredGenres, 30) &&
         isValidNullableEmptyOrUrl(data, 'avatarUrl') &&
+        isValidNullableString(data, 'artistId', 0, 100) &&
+        (!('artistRequestStatus' in data) ||
+          data.artistRequestStatus == null ||
+          data.artistRequestStatus in ['none', 'pending', 'approved', 'rejected']) &&
+        isValidNullableString(data, 'requestedArtistName', 0, 200) &&
         isValidOptionalTimestamp(data, 'createdAt') &&
         isValidOptionalTimestamp(data, 'updatedAt');
     }
@@ -347,35 +409,111 @@ service cloud.firestore {
     // ===============================================================
 
     // Public catalog collections: readable by anyone (guests & signed-in users),
-    // writes strictly restricted to verified non-anonymous admin users.
+    // writes restricted to verified non-anonymous admin users (and artist-scoped
+    // ownership for songs, albums, and artists).
     match /songs/{songId} {
       allow read: if true;
-      allow create: if isAdmin() && isValidSong(request.resource.data);
-      allow update: if isAdmin() && isValidSong(request.resource.data) &&
-        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
-      allow delete: if isAdmin();
+      allow create: if (
+          isAdmin() ||
+          (
+            isArtist() &&
+            callerArtistId() is string &&
+            callerArtistId() != '' &&
+            request.resource.data.artistId == callerArtistId() &&
+            request.resource.data.get('ownerUid', '') == request.auth.uid
+          )
+        ) &&
+        isValidSong(request.resource.data);
+      allow update: if isValidSong(request.resource.data) &&
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt)) &&
+        (
+          isAdmin() ||
+          (
+            isArtist() &&
+            callerArtistId() is string &&
+            callerArtistId() != '' &&
+            resource.data.artistId == callerArtistId() &&
+            request.resource.data.artistId == callerArtistId() &&
+            (resource.data.get('ownerUid', '') == '' || resource.data.get('ownerUid', '') == request.auth.uid) &&
+            (
+              (!('ownerUid' in resource.data) && (!('ownerUid' in request.resource.data) || request.resource.data.ownerUid == null || request.resource.data.ownerUid == request.auth.uid)) ||
+              ('ownerUid' in resource.data && 'ownerUid' in request.resource.data && request.resource.data.ownerUid == resource.data.ownerUid)
+            )
+          )
+        );
+      allow delete: if isAdmin() ||
+        (
+          isArtist() &&
+          callerArtistId() is string &&
+          callerArtistId() != '' &&
+          resource.data.artistId == callerArtistId() &&
+          (resource.data.get('ownerUid', '') == '' || resource.data.get('ownerUid', '') == request.auth.uid)
+        );
     }
 
     match /artists/{artistId} {
       allow read: if true;
       allow create: if isAdmin() && isValidArtist(request.resource.data);
-      allow update: if isAdmin() && isValidArtist(request.resource.data) &&
-        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow update: if isValidArtist(request.resource.data) &&
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt)) &&
+        (
+          isAdmin() ||
+          (
+            isArtist() &&
+            callerArtistId() is string &&
+            callerArtistId() != '' &&
+            artistId == callerArtistId() &&
+            request.resource.data.isVerified == resource.data.isVerified
+          )
+        );
       allow delete: if isAdmin();
     }
 
     match /albums/{albumId} {
       allow read: if true;
-      allow create: if isAdmin() && isValidAlbum(request.resource.data);
-      allow update: if isAdmin() && isValidAlbum(request.resource.data) &&
-        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
-      allow delete: if isAdmin();
+      allow create: if (
+          isAdmin() ||
+          (
+            isArtist() &&
+            callerArtistId() is string &&
+            callerArtistId() != '' &&
+            request.resource.data.artistId == callerArtistId()
+          )
+        ) &&
+        isValidAlbum(request.resource.data);
+      allow update: if isValidAlbum(request.resource.data) &&
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt)) &&
+        (
+          isAdmin() ||
+          (
+            isArtist() &&
+            callerArtistId() is string &&
+            callerArtistId() != '' &&
+            resource.data.artistId == callerArtistId() &&
+            request.resource.data.artistId == callerArtistId()
+          )
+        );
+      allow delete: if isAdmin() ||
+        (
+          isArtist() &&
+          callerArtistId() is string &&
+          callerArtistId() != '' &&
+          resource.data.artistId == callerArtistId()
+        );
     }
 
     match /curatedPlaylists/{playlistId} {
       allow read: if true;
       allow create: if isAdmin() && isValidCuratedPlaylist(request.resource.data);
       allow update: if isAdmin() && isValidCuratedPlaylist(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    match /genres/{genreId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidGenre(request.resource.data);
+      allow update: if isAdmin() && isValidGenre(request.resource.data) &&
         (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if isAdmin();
     }
@@ -387,20 +525,29 @@ service cloud.firestore {
       allow create: if isNonAnonymousOwner(uid) &&
         isValidUser(request.resource.data) &&
         request.resource.data.role == 'user' &&
-        request.resource.data.status == 'active';
+        request.resource.data.status == 'active' &&
+        (!('artistId' in request.resource.data) ||
+          request.resource.data.artistId == null ||
+          request.resource.data.artistId == '') &&
+        (!('artistRequestStatus' in request.resource.data) ||
+          request.resource.data.artistRequestStatus == null ||
+          request.resource.data.artistRequestStatus == 'none');
 
       allow update: if isValidUser(request.resource.data) && (
         (
           isNonAnonymousOwner(uid) &&
           resource.data.get('status', 'active') == 'active' &&
           request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['displayName', 'avatarUrl', 'preferredGenres', 'updatedAt']) &&
-          areImmutableFieldsUnchanged(['role', 'status', 'email', 'createdAt'])
+            .hasOnly(['displayName', 'avatarUrl', 'preferredGenres', 'artistRequestStatus', 'requestedArtistName', 'updatedAt']) &&
+          areImmutableFieldsUnchanged(['role', 'status', 'email', 'artistId', 'createdAt']) &&
+          (!('artistRequestStatus' in request.resource.data.diff(resource.data).affectedKeys()) ||
+            ('artistRequestStatus' in request.resource.data &&
+              request.resource.data.artistRequestStatus in ['pending', 'none']))
         ) ||
         (
           isAdmin() &&
           request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['status', 'role', 'updatedAt']) &&
+            .hasOnly(['status', 'role', 'artistId', 'artistRequestStatus', 'updatedAt']) &&
           areImmutableFieldsUnchanged(['email', 'createdAt'])
         )
       );
