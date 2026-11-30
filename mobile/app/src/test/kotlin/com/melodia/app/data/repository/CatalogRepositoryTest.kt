@@ -94,6 +94,8 @@ private class FakeCatalogDataSource : CatalogDataSource {
         )
     )
     val favoriteIdsFlow = MutableStateFlow<Set<String>>(emptySet())
+    val followedArtistIdsFlow = MutableStateFlow<Set<String>>(emptySet())
+    val recentSearchesFlow = MutableStateFlow<List<String>>(emptyList())
     val historyIdsFlow = MutableStateFlow<List<String>>(emptyList())
     val genresFlow = MutableStateFlow(
         listOf(
@@ -106,6 +108,9 @@ private class FakeCatalogDataSource : CatalogDataSource {
         )
     )
     var setFavoriteCalls = 0
+    var setFollowArtistCalls = 0
+    var saveRecentSearchCalls = 0
+    var clearRecentSearchesCalls = 0
     var appendHistoryCalls = 0
     var recordQualifiedPlayCalls = 0
     var lastQualifiedPlayTriple: Triple<String, String, String>? = null
@@ -116,6 +121,8 @@ private class FakeCatalogDataSource : CatalogDataSource {
     override fun observeCuratedPlaylists(): Flow<List<Playlist>> = playlistsFlow.asStateFlow()
     override fun observeGenres(): Flow<List<Genre>> = genresFlow.asStateFlow()
     override fun observeFavoriteIds(uid: String): Flow<Set<String>> = favoriteIdsFlow.asStateFlow()
+    override fun observeFollowedArtistIds(uid: String): Flow<Set<String>> = followedArtistIdsFlow.asStateFlow()
+    override fun observeRecentSearches(uid: String): Flow<List<String>> = recentSearchesFlow.asStateFlow()
     override fun observeHistorySongIds(uid: String): Flow<List<String>> = historyIdsFlow.asStateFlow()
 
     override suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean) {
@@ -125,6 +132,25 @@ private class FakeCatalogDataSource : CatalogDataSource {
         } else {
             favoriteIdsFlow.value - songId
         }
+    }
+
+    override suspend fun setFollowArtist(uid: String, artistId: String, isFollowed: Boolean) {
+        setFollowArtistCalls++
+        followedArtistIdsFlow.value = if (isFollowed) {
+            followedArtistIdsFlow.value + artistId
+        } else {
+            followedArtistIdsFlow.value - artistId
+        }
+    }
+
+    override suspend fun saveRecentSearch(uid: String, term: String) {
+        saveRecentSearchCalls++
+        recentSearchesFlow.value = (listOf(term) + recentSearchesFlow.value.filterNot { it.equals(term, ignoreCase = true) }).take(8)
+    }
+
+    override suspend fun clearRecentSearches(uid: String) {
+        clearRecentSearchesCalls++
+        recentSearchesFlow.value = emptyList()
     }
 
     override suspend fun appendHistory(uid: String, songId: String) {
@@ -221,5 +247,81 @@ class CatalogRepositoryTest {
         authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
         catalogRepository.recordQualifiedPlay(song)
         assertEquals(1, dataSource.recordQualifiedPlayCalls)
+    }
+
+    @Test
+    fun artistTopSongs_matchesSongsByMultiArtistIds_andEmptyCuratedPlaylistStaysEmpty() = runTest {
+        dataSource.artistsFlow.value = dataSource.artistsFlow.value + Artist(
+            id = "a_02",
+            name = "Synth Kid",
+            bio = "Co-artist",
+            imageUrl = "",
+            monthlyListeners = "500K"
+        )
+        dataSource.songsFlow.value = dataSource.songsFlow.value + Song(
+            id = "s_03",
+            title = "Collab Sky",
+            artist = "Aurora Waves, Synth Kid",
+            artistId = "a_01",
+            artistIds = listOf("a_01", "a_02"),
+            artists = listOf("Aurora Waves", "Synth Kid"),
+            album = "Single",
+            albumId = "alb_single",
+            durationSec = 195,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/s3.mp3",
+            coverUrl = ""
+        )
+        dataSource.playlistsFlow.value = listOf(
+            Playlist(
+                id = "pl_empty",
+                name = "Empty Curated",
+                description = "",
+                coverUrl = "",
+                songs = emptyList()
+            )
+        )
+
+        val coArtist = catalogRepository.getArtistById("a_02").first()
+        assertNotNull(coArtist)
+        assertEquals(listOf("s_03"), coArtist!!.topSongs.map { it.id })
+
+        val mixes = catalogRepository.getCuratedMixes().first()
+        assertEquals(1, mixes.size)
+        assertTrue(mixes.first().songs.isEmpty())
+    }
+
+    @Test
+    fun toggleFollowArtist_forAuthenticatedUser_persistsAndUpdatesArtistsFlow_andSkipsGuest() = runTest {
+        assertFalse(catalogRepository.getArtistById("a_01").first()!!.isFollowed)
+
+        catalogRepository.toggleFollowArtist("a_01")
+        assertEquals(1, dataSource.setFollowArtistCalls)
+        assertTrue(catalogRepository.getArtistById("a_01").first()!!.isFollowed)
+
+        catalogRepository.toggleFollowArtist("a_01")
+        assertEquals(2, dataSource.setFollowArtistCalls)
+        assertFalse(catalogRepository.getArtistById("a_01").first()!!.isFollowed)
+
+        authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
+        catalogRepository.toggleFollowArtist("a_01")
+        assertEquals(2, dataSource.setFollowArtistCalls)
+    }
+
+    @Test
+    fun recentSearches_saveAndClearForAuthenticatedUser_andSkipGuestOrShortTerms() = runTest {
+        catalogRepository.saveRecentSearch("a")
+        assertEquals(0, dataSource.saveRecentSearchCalls)
+
+        catalogRepository.saveRecentSearch("  Midnight Echoes  ")
+        assertEquals(1, dataSource.saveRecentSearchCalls)
+        assertEquals(listOf("Midnight Echoes"), catalogRepository.getRecentSearches().first())
+
+        catalogRepository.clearRecentSearches()
+        assertEquals(1, dataSource.clearRecentSearchesCalls)
+        assertTrue(catalogRepository.getRecentSearches().first().isEmpty())
+
+        authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
+        catalogRepository.saveRecentSearch("Aurora")
+        assertEquals(1, dataSource.saveRecentSearchCalls)
     }
 }

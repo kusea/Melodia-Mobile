@@ -186,7 +186,7 @@ fun LyricsSheet(
                     Spacer(modifier = Modifier.height(32.dp))
                     Text(
                         text = if (parsedLyrics.isSynced) {
-                            "Lyrics provided by Musixmatch Verified Sync\n${song.artist} • ${song.title}"
+                            "Synchronized LRC Lyrics\n${song.artist} • ${song.title}"
                         } else {
                             "${song.artist} • ${song.title}"
                         },

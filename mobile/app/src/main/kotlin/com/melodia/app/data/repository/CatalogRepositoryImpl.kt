@@ -7,8 +7,10 @@ import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.model.SonicChemistryMatch
 import com.melodia.app.domain.repository.AuthRepository
 import com.melodia.app.domain.repository.CatalogRepository
+import com.melodia.app.domain.repository.CatalogSyncStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -29,6 +31,18 @@ class CatalogRepositoryImpl(
         .flatMapLatest { user ->
             if (user == null || user.isGuest) flowOf(emptySet())
             else catalogDataSource.observeFavoriteIds(user.id)
+        }
+
+    private val followedArtistIdsFlow: Flow<Set<String>> = authRepository.getCurrentUser()
+        .flatMapLatest { user ->
+            if (user == null || user.isGuest) flowOf(emptySet())
+            else catalogDataSource.observeFollowedArtistIds(user.id)
+        }
+
+    private val recentSearchesFlow: Flow<List<String>> = authRepository.getCurrentUser()
+        .flatMapLatest { user ->
+            if (user == null || user.isGuest) flowOf(emptyList())
+            else catalogDataSource.observeRecentSearches(user.id)
         }
 
     private val genresFlow: Flow<List<Genre>> = catalogDataSource.observeGenres()
@@ -73,12 +87,16 @@ class CatalogRepositoryImpl(
     private val artistsFlow: Flow<List<Artist>> = combine(
         catalogDataSource.observeArtists(),
         songsFlow,
-        albumsFlow
-    ) { artists, songs, albums ->
+        albumsFlow,
+        followedArtistIdsFlow
+    ) { artists, songs, albums, followedIds ->
         artists.map { artist ->
-            val artistSongs = songs.filter { it.artistId == artist.id }
+            val artistSongs = songs.filter {
+                it.artistId == artist.id || it.artistIds.contains(artist.id)
+            }
             val artistAlbums = albums.filter { it.artistId == artist.id }
             artist.copy(
+                isFollowed = followedIds.contains(artist.id),
                 topSongs = if (artistSongs.isNotEmpty()) artistSongs else artist.topSongs,
                 albums = if (artistAlbums.isNotEmpty()) artistAlbums else artist.albums
             )
@@ -91,10 +109,11 @@ class CatalogRepositoryImpl(
     ) { playlists, songs ->
         val byId = songs.associateBy { it.id }
         playlists.map { pl ->
-            val hydrated = pl.songs.mapNotNull { byId[it.id] ?: it }
+            val hydrated = pl.songs.mapNotNull { byId[it.id] }
             pl.copy(
-                songs = if (hydrated.isNotEmpty()) hydrated else songs.take(4),
-                songCount = if (hydrated.isNotEmpty()) hydrated.size else pl.songCount
+                songs = hydrated,
+                songCount = hydrated.size,
+                durationSec = hydrated.sumOf { it.durationSec }
             )
         }
     }
@@ -109,12 +128,36 @@ class CatalogRepositoryImpl(
             historyIds.mapNotNull { byId[it] }
         }
 
+    override fun getCatalogSyncStatus(): Flow<CatalogSyncStatus> = catalogDataSource.observeCatalogStatus()
+
     override fun getAllSongs(): Flow<List<Song>> = songsFlow
 
-    override fun getQuickPicks(): Flow<List<Song>> = songsFlow.map { it.take(10) }
+    override fun getQuickPicks(): Flow<List<Song>> = combine(
+        songsFlow,
+        authRepository.getCurrentUser(),
+        historyFlow
+    ) { songs, user, history ->
+        RecommendationEngine.buildQuickPicks(songs, user?.preferredGenres.orEmpty(), history)
+    }
 
-    override fun getJumpBackIn(): Flow<List<Song>> = songsFlow.map { list ->
-        if (list.size > 2) list.drop(2).take(6) else list
+    override fun getJumpBackIn(): Flow<List<Song>> = combine(
+        songsFlow,
+        authRepository.getCurrentUser(),
+        historyFlow
+    ) { songs, user, history ->
+        RecommendationEngine.buildJumpBackIn(songs, user?.preferredGenres.orEmpty(), history)
+    }
+
+    override fun getNewReleases(): Flow<List<Song>> = songsFlow.map { songs ->
+        RecommendationEngine.buildNewReleases(songs)
+    }
+
+    override fun getSonicChemistry(): Flow<SonicChemistryMatch?> = combine(
+        songsFlow,
+        authRepository.getCurrentUser(),
+        historyFlow
+    ) { songs, user, history ->
+        RecommendationEngine.buildSonicChemistry(songs, user?.preferredGenres.orEmpty(), history)
     }
 
     override fun getPopularArtists(): Flow<List<Artist>> = artistsFlow
@@ -129,6 +172,7 @@ class CatalogRepositoryImpl(
         else list.filter {
             it.title.contains(q, ignoreCase = true) ||
                 it.artist.contains(q, ignoreCase = true) ||
+                it.artists.any { a -> a.contains(q, ignoreCase = true) } ||
                 it.album.contains(q, ignoreCase = true) ||
                 it.genres.any { genre -> genre.contains(q, ignoreCase = true) }
         }
@@ -177,6 +221,30 @@ class CatalogRepositoryImpl(
 
         val currentlyFav = favoriteIdsFlow.first().contains(songId)
         catalogDataSource.setFavorite(user.id, songId, !currentlyFav)
+    }
+
+    override suspend fun toggleFollowArtist(artistId: String) {
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+
+        val currentlyFollowed = followedArtistIdsFlow.first().contains(artistId)
+        catalogDataSource.setFollowArtist(user.id, artistId, !currentlyFollowed)
+    }
+
+    override fun getRecentSearches(): Flow<List<String>> = recentSearchesFlow
+
+    override suspend fun saveRecentSearch(term: String) {
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+        val clean = term.trim().take(100)
+        if (clean.length < 2) return
+        catalogDataSource.saveRecentSearch(user.id, clean)
+    }
+
+    override suspend fun clearRecentSearches() {
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+        catalogDataSource.clearRecentSearches(user.id)
     }
 
     override fun getListeningHistory(): Flow<List<Song>> = historyFlow

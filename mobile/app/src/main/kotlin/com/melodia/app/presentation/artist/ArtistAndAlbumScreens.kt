@@ -2,8 +2,10 @@ package com.melodia.app.presentation.artist
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,11 +62,13 @@ fun ArtistDetailScreen(
     onBack: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
+    onToggleFollow: (String) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (artist == null) return
 
-    var isFollowing by remember { mutableStateOf(artist.isFollowed) }
+    val isFollowing = artist.isFollowed
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -140,7 +146,7 @@ fun ArtistDetailScreen(
 
                     if (isFollowing) {
                         OutlinedButton(
-                            onClick = { isFollowing = false },
+                            onClick = { onToggleFollow(artist.id) },
                             shape = RoundedCornerShape(20.dp)
                         ) {
                             Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -149,7 +155,7 @@ fun ArtistDetailScreen(
                         }
                     } else {
                         Button(
-                            onClick = { isFollowing = true },
+                            onClick = { onToggleFollow(artist.id) },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
                             shape = RoundedCornerShape(20.dp)
                         ) {
@@ -179,6 +185,55 @@ fun ArtistDetailScreen(
                     onSongClick = { onSongClick(song) },
                     onMoreClick = { onSongMoreClick(song) }
                 )
+            }
+
+            if (artist.albums.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text(
+                        text = "DISCOGRAPHY • ALBUMS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(artist.albums) { album ->
+                            Column(
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .clickable { onAlbumClick(album.id) }
+                            ) {
+                                AsyncImage(
+                                    model = album.coverUrl,
+                                    contentDescription = album.title,
+                                    modifier = Modifier
+                                        .size(136.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = album.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "${album.releaseYear} • ${album.trackCount} tracks",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // About Bio Card
@@ -256,8 +311,10 @@ fun AlbumDetailScreen(
 
             item {
                 Column(modifier = Modifier.padding(20.dp)) {
+                    val hasLossless = album.songs.any { it.isLossless }
+                    val maxBitrate = album.songs.maxOfOrNull { it.bitrateKbps } ?: 320
                     Text(
-                        text = "MASTER HI-RES 192kHz / 24-bit FLAC",
+                        text = if (hasLossless) "LOSSLESS FLAC • ALBUM" else "ALBUM • $maxBitrate KBPS",
                         color = HiResGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,

@@ -210,4 +210,36 @@ class FirestoreMappersTest {
         assertEquals(listOf("gen_1"), FirestoreMappers.songToMap(song)["genreIds"])
         assertEquals(listOf("Synthwave"), FirestoreMappers.songToMap(song)["genres"])
     }
+
+    @Test
+    fun songFromMapAndSongToMap_mapMultiArtistIdsAndNames_andFallbackToSingleArtist() {
+        val multi = FirestoreMappers.songFromMap(
+            id = "s_collab",
+            data = mapOf(
+                "title" to "Duet Track",
+                "artist" to "Aurora Waves, Synth Kid",
+                "artistId" to "a_01",
+                "artistIds" to listOf("a_01", "a_02"),
+                "artists" to listOf("Aurora Waves", "Synth Kid"),
+                "audioUrl" to "https://res.cloudinary.com/demo/video/upload/duet.mp3"
+            )
+        )
+        assertEquals(listOf("a_01", "a_02"), multi.artistIds)
+        assertEquals(listOf("Aurora Waves", "Synth Kid"), multi.artists)
+        val multiMap = FirestoreMappers.songToMap(multi)
+        assertEquals(listOf("a_01", "a_02"), multiMap["artistIds"])
+        assertEquals(listOf("Aurora Waves", "Synth Kid"), multiMap["artists"])
+
+        val legacy = FirestoreMappers.songFromMap(
+            id = "s_legacy",
+            data = mapOf(
+                "title" to "Solo Track",
+                "artist" to "Aurora Waves",
+                "artistId" to "a_01",
+                "audioUrl" to "https://res.cloudinary.com/demo/video/upload/solo.mp3"
+            )
+        )
+        assertEquals(listOf("a_01"), legacy.artistIds)
+        assertEquals(listOf("Aurora Waves"), legacy.artists)
+    }
 }

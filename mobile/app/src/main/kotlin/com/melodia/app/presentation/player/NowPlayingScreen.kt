@@ -1,5 +1,8 @@
 package com.melodia.app.presentation.player
 
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.melodia.app.R
-import com.melodia.app.data.remote.mock.MockDataProvider
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
@@ -90,6 +93,7 @@ fun NowPlayingScreen(
     onOpenSleepTimer: () -> Unit,
     onOpenLyrics: () -> Unit,
     onArtistClick: (String) -> Unit = {},
+    playingContextLabel: String = "",
     modifier: Modifier = Modifier
 ) {
     if (song == null) return
@@ -140,14 +144,16 @@ fun NowPlayingScreen(
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = stringResource(R.string.playing_from_playlist),
+                        text = playingContextLabel.ifBlank {
+                            if (song.album.isNotBlank()) "PLAYING FROM ALBUM" else stringResource(R.string.now_playing).uppercase()
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     )
                     Text(
-                        text = song.album,
+                        text = song.album.ifBlank { song.genres.firstOrNull().orEmpty().ifBlank { song.artist } },
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -419,15 +425,21 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Bottom Actions (Queue & Device Bar)
+            val context = LocalContext.current
+            val outputDeviceLabel = remember(song.id) { resolveAudioOutputDeviceLabel(context) }
+            val audioBadge = if (song.isLossless) "Lossless" else "${song.bitrateKbps} kbps"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Melodia SoundBar Pro • Hi-Fi",
+                    text = "$outputDeviceLabel • $audioBadge",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
                 IconButton(onClick = onOpenQueue) {
@@ -444,12 +456,43 @@ fun NowPlayingScreen(
     }
 }
 
+private fun resolveAudioOutputDeviceLabel(context: Context): String {
+    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        ?: return "Device Audio"
+    val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    val preferred = outputs.firstOrNull { device ->
+        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+            device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            device.type == AudioDeviceInfo.TYPE_USB_HEADSET
+    } ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    return when (preferred?.type) {
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> preferred.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Audio"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headphones"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> preferred.productName?.toString()?.takeIf { it.isNotBlank() } ?: "USB Audio"
+        else -> "Phone Speaker"
+    }
+}
+
 @Preview(showBackground = true, backgroundColor = 0xFF111015, showSystemUi = true)
 @Composable
 private fun NowPlayingScreenPreview() {
     MelodiaTheme {
         NowPlayingScreen(
-            song = MockDataProvider.songs.first(),
+            song = Song(
+                id = "preview_1",
+                title = "Midnight Echoes",
+                artist = "M83",
+                artistId = "a1",
+                album = "After Hours",
+                albumId = "al1",
+                durationSec = 214,
+                coverUrl = "",
+                audioUrl = ""
+            ),
             isPlaying = true,
             currentPositionMs = 84000L,
             durationMs = 214000L,

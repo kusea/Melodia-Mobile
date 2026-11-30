@@ -59,6 +59,7 @@ import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.AddSongOutcome
+import com.melodia.app.domain.repository.CatalogSyncStatus
 import com.melodia.app.domain.repository.DownloadEnqueueOutcome
 import com.melodia.app.presentation.admin.AdminScreen
 import com.melodia.app.presentation.artist.AlbumDetailScreen
@@ -162,10 +163,13 @@ fun MelodiaAppRoot(container: AppContainer) {
     val allGenres by container.catalogRepository.getGenres().collectAsState(initial = emptyList())
     val quickPicks by container.catalogRepository.getQuickPicks().collectAsState(initial = emptyList())
     val jumpBackIn by container.catalogRepository.getJumpBackIn().collectAsState(initial = emptyList())
+    val newReleases by container.catalogRepository.getNewReleases().collectAsState(initial = emptyList())
+    val sonicChemistry by container.catalogRepository.getSonicChemistry().collectAsState(initial = null)
     val popularArtists by container.catalogRepository.getPopularArtists().collectAsState(initial = emptyList())
     val curatedPlaylists by container.catalogRepository.getCuratedMixes().collectAsState(initial = emptyList())
     val favoriteSongs by container.catalogRepository.getFavorites().collectAsState(initial = emptyList())
     val listeningHistory by container.catalogRepository.getListeningHistory().collectAsState(initial = emptyList())
+    val recentSearches by container.catalogRepository.getRecentSearches().collectAsState(initial = emptyList())
     val allAlbums = remember(popularArtists) {
         popularArtists.flatMap { it.albums }.distinctBy { it.id }
     }
@@ -181,14 +185,23 @@ fun MelodiaAppRoot(container: AppContainer) {
     val audioQuality by container.settingsDataStore.audioQuality.collectAsState(initial = "320 kbps")
     val isWifiOnly by container.settingsDataStore.isWifiOnly.collectAsState(initial = true)
     val isOfflineModeOnly by container.settingsDataStore.isOfflineModeOnly.collectAsState(initial = false)
+    val isTextScalingEnabled by container.settingsDataStore.isTextScalingEnabled.collectAsState(initial = false)
+    val isOnline by container.networkMonitor.isOnline.collectAsState()
+    val catalogSyncStatus by container.catalogRepository.getCatalogSyncStatus().collectAsState(
+        initial = CatalogSyncStatus()
+    )
     val activeSong = currentSong?.let { cur -> allSongs.find { it.id == cur.id } ?: cur }
 
     val playWithOfflineGuard: (Song, List<Song>) -> Unit = { song, queue ->
         val isAvailableOffline = song.isDownloaded || downloadedSongs.any { it.id == song.id }
-        if (isOfflineModeOnly && !isAvailableOffline) {
+        if ((isOfflineModeOnly || !isOnline) && !isAvailableOffline) {
             scope.launch {
                 snackbarHostState.showSnackbar(
-                    "Offline mode is enabled. Play a downloaded song or disable Offline Mode in Settings."
+                    if (isOfflineModeOnly) {
+                        "Offline mode is enabled. Play a downloaded song or disable Offline Mode in Settings."
+                    } else {
+                        "No internet connection. Play a downloaded song or reconnect to stream."
+                    }
                 )
             }
         } else {
@@ -295,7 +308,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                 .padding(paddingValues)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (isOfflineModeOnly) {
+                if (isOfflineModeOnly || !isOnline) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -304,7 +317,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Offline Mode active — only downloaded tracks are playable",
+                            text = if (isOfflineModeOnly) {
+                                "Offline Mode active — only downloaded tracks are playable"
+                            } else {
+                                "No internet connection — showing downloaded tracks only"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -322,8 +339,17 @@ fun MelodiaAppRoot(container: AppContainer) {
                         jumpBackIn = jumpBackIn,
                         popularArtists = popularArtists,
                         curatedPlaylists = curatedPlaylists,
+                        newReleases = newReleases,
+                        genres = allGenres,
+                        sonicChemistry = sonicChemistry,
+                        syncStatus = catalogSyncStatus,
                         onSongClick = { song ->
                             playWithOfflineGuard(song, quickPicks)
+                        },
+                        onSonicChemistryClick = { tracks ->
+                            tracks.firstOrNull()?.let { first ->
+                                playWithOfflineGuard(first, tracks)
+                            }
                         },
                         onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
                         onPlaylistClick = { playlistId -> currentScreen = Screen.PlaylistDetail(playlistId) },
@@ -344,6 +370,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                             allSongs.filter {
                                 it.title.contains(q, true) ||
                                     it.artist.contains(q, true) ||
+                                    it.artists.any { a -> a.contains(q, true) } ||
                                     it.album.contains(q, true) ||
                                     it.genres.any { genre -> genre.contains(q, true) }
                             }
@@ -361,7 +388,18 @@ fun MelodiaAppRoot(container: AppContainer) {
                         },
                         genres = allGenres,
                         allSongs = allSongs,
-                        catalogVersion = allSongs.size + popularArtists.size + curatedPlaylists.size + allGenres.size
+                        catalogVersion = allSongs.size + popularArtists.size + curatedPlaylists.size + allGenres.size,
+                        recentSearches = recentSearches,
+                        onRecordRecentSearch = { term ->
+                            scope.launch {
+                                runCatching { container.catalogRepository.saveRecentSearch(term) }
+                            }
+                        },
+                        onClearRecentSearches = {
+                            scope.launch {
+                                runCatching { container.catalogRepository.clearRecentSearches() }
+                            }
+                        }
                     )
                 }
 
@@ -369,9 +407,16 @@ fun MelodiaAppRoot(container: AppContainer) {
                     LibraryScreen(
                         playlists = userPlaylists,
                         favoriteSongs = favoriteSongs,
+                        followedArtists = popularArtists.filter { it.isFollowed },
+                        albums = allAlbums,
+                        downloadedSongs = downloadedSongs,
                         onPlaylistClick = { id -> currentScreen = Screen.PlaylistDetail(id) },
                         onLikedSongsClick = { currentScreen = Screen.Favorites },
                         onHistoryClick = { currentScreen = Screen.History },
+                        onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
+                        onAlbumClick = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
+                        onDownloadedSongClick = { song -> playWithOfflineGuard(song, downloadedSongs) },
+                        onSongMoreClick = { song -> actionSheetSong = song },
                         onCreatePlaylist = { name, desc, isPublic ->
                             scope.launch {
                                 if (currentUser?.isGuest != false) {
@@ -552,7 +597,18 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onSongClick = { song ->
                             playWithOfflineGuard(song, matchedArtist?.topSongs ?: listOf(song))
                         },
-                        onSongMoreClick = { song -> actionSheetSong = song }
+                        onSongMoreClick = { song -> actionSheetSong = song },
+                        onAlbumClick = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
+                        onToggleFollow = { artistId ->
+                            scope.launch {
+                                if (currentUser?.isGuest != false) {
+                                    snackbarHostState.showSnackbar("Sign in to follow artists")
+                                } else {
+                                    runCatching { container.catalogRepository.toggleFollowArtist(artistId) }
+                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not update follow status") }
+                                }
+                            }
+                        }
                     )
                 }
 
@@ -588,6 +644,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                         audioQuality = audioQuality,
                         isWifiOnly = isWifiOnly,
                         isOfflineModeOnly = isOfflineModeOnly,
+                        isTextScalingEnabled = isTextScalingEnabled,
                         melodiaUsedBytes = storageInfo.melodiaUsedBytes,
                         onThemeModeChange = { mode ->
                             scope.launch { container.settingsDataStore.setThemeMode(mode) }
@@ -600,6 +657,9 @@ fun MelodiaAppRoot(container: AppContainer) {
                         },
                         onOfflineModeChange = { enabled ->
                             scope.launch { container.settingsDataStore.setOfflineModeOnly(enabled) }
+                        },
+                        onTextScalingChange = { enabled ->
+                            scope.launch { container.settingsDataStore.setTextScalingEnabled(enabled) }
                         },
                         onClearCache = {
                             runCatching { context.cacheDir.deleteRecursively() }
@@ -673,6 +733,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 currentScreen = Screen.Home
                             }
                         },
+                        availableGenreNames = allGenres.map { it.name },
                         isLoading = authLoading,
                         errorMessage = authError,
                         onClearError = { authError = null }

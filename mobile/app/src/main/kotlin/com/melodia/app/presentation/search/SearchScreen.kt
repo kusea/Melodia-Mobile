@@ -75,6 +75,11 @@ internal fun filterSongsByGenre(songs: List<Song>, selectedGenre: Genre?): List<
     }
 }
 
+internal fun normalizeRecentSearchTerm(raw: String): String? {
+    val clean = raw.trim().take(100)
+    return if (clean.length >= 2) clean else null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
@@ -90,15 +95,15 @@ fun SearchScreen(
     genres: List<Genre> = emptyList(),
     allSongs: List<Song> = emptyList(),
     catalogVersion: Int = 0,
+    recentSearches: List<String> = emptyList(),
+    onRecordRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var rawQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var selectedFilterTab by remember { mutableStateOf("Top") }
     var selectedGenreId by remember { mutableStateOf<String?>(null) }
-    var recentSearches by remember {
-        mutableStateOf(listOf("Midnight Echoes", "Aurora Waves", "Synthwave Dreams"))
-    }
 
     val availableGenreFilters = remember(genres, allSongs, catalogVersion) {
         val fromCollection = genres
@@ -137,23 +142,10 @@ fun SearchScreen(
     }
     val isFilterActive = rawQuery.isNotBlank() || selectedGenre != null
 
-    fun recordRecentSearch(term: String) {
-        val clean = term.trim()
-        if (clean.isNotEmpty()) {
-            recentSearches = (listOf(clean) + recentSearches.filterNot { it.equals(clean, ignoreCase = true) }).take(8)
-        }
+    fun recordRecentSearch(fallbackTerm: String = "") {
+        val candidate = debouncedQuery.ifBlank { fallbackTerm }
+        normalizeRecentSearchTerm(candidate)?.let(onRecordRecentSearch)
     }
-
-    val categories = listOf(
-        "Pop" to Color(0xFF673AB7),
-        "Hip-Hop" to Color(0xFFE91E63),
-        "Lo-Fi Chill" to Color(0xFF009688),
-        "Electronic & Dance" to Color(0xFF3F51B5),
-        "Chill & Study" to Color(0xFF4CAF50),
-        "R&B & Soul" to Color(0xFFFF9800),
-        "Rock & Alternative" to Color(0xFFF44336),
-        "Indie" to Color(0xFF9C27B0)
-    )
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -253,42 +245,51 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
                 ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.recent_searches),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    letterSpacing = 1.2.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (recentSearches.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.recent_searches),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = 1.2.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 )
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(recentSearches) { term ->
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.clickable { rawQuery = term }
-                                ) {
+                                TextButton(onClick = onClearRecentSearches) {
                                     Text(
-                                        text = term,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        text = stringResource(R.string.clear_all),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = NeonViolet
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
                         }
-                        Spacer(modifier = Modifier.height(28.dp))
+
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(recentSearches) { term ->
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.clickable { rawQuery = term }
+                                    ) {
+                                        Text(
+                                            text = term,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(24.dp))
+                        }
                     }
 
                     item {
@@ -344,37 +345,13 @@ fun SearchScreen(
                             }
                         }
                     } else {
-                        items(categories.chunked(2)) { pair ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                pair.forEach { (title, color) ->
-                                    Card(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(90.dp)
-                                            .clickable { rawQuery = title },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.85f))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(12.dp),
-                                            contentAlignment = Alignment.BottomStart
-                                        ) {
-                                            Text(
-                                                text = title,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        item {
+                            Text(
+                                text = "No genres published yet. Type above to search songs, artists, or albums.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
                         }
                     }
                 }
@@ -508,7 +485,10 @@ fun SearchScreen(
                         items(matchedSongs) { song ->
                             SongItemRow(
                                 song = song,
-                                onSongClick = { onSongClick(song) },
+                                onSongClick = {
+                                    recordRecentSearch(song.title)
+                                    onSongClick(song)
+                                },
                                 onMoreClick = { onSongMoreClick(song) }
                             )
                         }
@@ -529,7 +509,10 @@ fun SearchScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onArtistClick(artist.id) }
+                                    .clickable {
+                                        recordRecentSearch(artist.name)
+                                        onArtistClick(artist.id)
+                                    }
                                     .padding(horizontal = 20.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -573,7 +556,10 @@ fun SearchScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onAlbumClick(album.id) }
+                                    .clickable {
+                                        recordRecentSearch(album.title)
+                                        onAlbumClick(album.id)
+                                    }
                                     .padding(horizontal = 20.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {

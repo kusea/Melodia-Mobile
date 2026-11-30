@@ -3,6 +3,7 @@ package com.melodia.app.presentation.search
 import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Song
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SearchFilterTest {
@@ -21,5 +22,13 @@ class SearchFilterTest {
         assertEquals(listOf("s_1", "s_2", "s_3"), filterSongsByGenre(songs, null).map { it.id })
         assertEquals(listOf("s_1", "s_2"), filterSongsByGenre(songs, synth).map { it.id })
         assertEquals(listOf("s_3"), filterSongsByGenre(songs, pop).map { it.id })
+    }
+
+    @Test
+    fun normalizeRecentSearchTerm_trimsAndRejectsBlankOrSingleChar() {
+        assertNull(normalizeRecentSearchTerm("   "))
+        assertNull(normalizeRecentSearchTerm("a"))
+        assertEquals("Midnight", normalizeRecentSearchTerm("  Midnight  "))
+        assertEquals(100, normalizeRecentSearchTerm("x".repeat(150))?.length)
     }
 }

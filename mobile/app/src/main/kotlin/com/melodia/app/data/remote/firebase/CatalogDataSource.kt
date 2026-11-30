@@ -3,27 +3,35 @@ package com.melodia.app.data.remote.firebase
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import com.melodia.app.data.remote.mock.MockDataProvider
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.CatalogSyncStatus
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
 interface CatalogDataSource {
+    fun observeCatalogStatus(): Flow<CatalogSyncStatus> = flowOf(CatalogSyncStatus(isLoading = false))
     fun observeSongs(): Flow<List<Song>>
     fun observeArtists(): Flow<List<Artist>>
     fun observeAlbums(): Flow<List<Album>>
     fun observeCuratedPlaylists(): Flow<List<Playlist>>
     fun observeGenres(): Flow<List<Genre>> = flowOf(emptyList())
     fun observeFavoriteIds(uid: String): Flow<Set<String>>
+    fun observeFollowedArtistIds(uid: String): Flow<Set<String>> = flowOf(emptySet())
+    fun observeRecentSearches(uid: String): Flow<List<String>> = flowOf(emptyList())
     fun observeHistorySongIds(uid: String): Flow<List<String>>
     suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean)
+    suspend fun setFollowArtist(uid: String, artistId: String, isFollowed: Boolean) {}
+    suspend fun saveRecentSearch(uid: String, term: String) {}
+    suspend fun clearRecentSearches(uid: String) {}
     suspend fun appendHistory(uid: String, songId: String)
     suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {}
 }
@@ -32,16 +40,26 @@ class FirestoreCatalogDataSource(
     private val db: FirebaseFirestore = FirebaseProvider.firestore
 ) : CatalogDataSource {
 
+    private val syncStatusFlow = MutableStateFlow(CatalogSyncStatus(isLoading = true))
+
+    override fun observeCatalogStatus(): Flow<CatalogSyncStatus> = syncStatusFlow.asStateFlow()
+
     override fun observeSongs(): Flow<List<Song>> = callbackFlow {
+        syncStatusFlow.value = syncStatusFlow.value.copy(isLoading = true)
         val listener = db.collection("songs").addSnapshotListener { snapshot, error ->
             if (error != null || snapshot == null) {
-                trySend(MockDataProvider.songs)
+                syncStatusFlow.value = CatalogSyncStatus(
+                    isLoading = false,
+                    errorMessage = error?.localizedMessage ?: "Unable to load songs from Firestore"
+                )
+                trySend(emptyList())
                 return@addSnapshotListener
             }
             val list = snapshot.documents.mapNotNull { doc ->
                 doc.data?.let { FirestoreMappers.songFromMap(doc.id, it) }
             }
-            trySend(if (list.isNotEmpty()) list else MockDataProvider.songs)
+            syncStatusFlow.value = CatalogSyncStatus(isLoading = false, errorMessage = null)
+            trySend(list)
         }
         awaitClose { listener.remove() }
     }
@@ -49,13 +67,13 @@ class FirestoreCatalogDataSource(
     override fun observeArtists(): Flow<List<Artist>> = callbackFlow {
         val listener = db.collection("artists").addSnapshotListener { snapshot, error ->
             if (error != null || snapshot == null) {
-                trySend(MockDataProvider.artists)
+                trySend(emptyList())
                 return@addSnapshotListener
             }
             val list = snapshot.documents.mapNotNull { doc ->
                 doc.data?.let { FirestoreMappers.artistFromMap(doc.id, it) }
             }
-            trySend(if (list.isNotEmpty()) list else MockDataProvider.artists)
+            trySend(list)
         }
         awaitClose { listener.remove() }
     }
@@ -63,25 +81,21 @@ class FirestoreCatalogDataSource(
     override fun observeAlbums(): Flow<List<Album>> = callbackFlow {
         val listener = db.collection("albums").addSnapshotListener { snapshot, error ->
             if (error != null || snapshot == null) {
-                trySend(MockDataProvider.albums)
+                trySend(emptyList())
                 return@addSnapshotListener
             }
             val list = snapshot.documents.mapNotNull { doc ->
                 doc.data?.let { FirestoreMappers.albumFromMap(doc.id, it) }
             }
-            trySend(if (list.isNotEmpty()) list else MockDataProvider.albums)
+            trySend(list)
         }
         awaitClose { listener.remove() }
     }
 
     override fun observeCuratedPlaylists(): Flow<List<Playlist>> = callbackFlow {
         val listener = db.collection("curatedPlaylists").addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null) {
-                trySend(MockDataProvider.playlists)
-                return@addSnapshotListener
-            }
-            if (snapshot.isEmpty) {
-                trySend(MockDataProvider.playlists)
+            if (error != null || snapshot == null || snapshot.isEmpty) {
+                trySend(emptyList())
                 return@addSnapshotListener
             }
             val list = snapshot.documents.mapNotNull { doc ->
@@ -125,6 +139,39 @@ class FirestoreCatalogDataSource(
         awaitClose { listener.remove() }
     }
 
+    override fun observeFollowedArtistIds(uid: String): Flow<Set<String>> = callbackFlow {
+        val listener = db.collection("users").document(uid)
+            .collection("followedArtists")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    trySend(emptySet())
+                    return@addSnapshotListener
+                }
+                val ids = snapshot.documents.map { it.id }.toSet()
+                trySend(ids)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    override fun observeRecentSearches(uid: String): Flow<List<String>> = callbackFlow {
+        val listener = db.collection("users").document(uid)
+            .collection("recentSearches")
+            .orderBy("searchedAt", Query.Direction.DESCENDING)
+            .limit(8)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val terms = snapshot.documents
+                    .mapNotNull { it.getString("term")?.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy { it.lowercase() }
+                trySend(terms)
+            }
+        awaitClose { listener.remove() }
+    }
+
     override fun observeHistorySongIds(uid: String): Flow<List<String>> = callbackFlow {
         val listener = db.collection("users").document(uid)
             .collection("history")
@@ -156,6 +203,44 @@ class FirestoreCatalogDataSource(
         } else {
             docRef.delete()
         }
+    }
+
+    override suspend fun setFollowArtist(uid: String, artistId: String, isFollowed: Boolean) {
+        val docRef = db.collection("users").document(uid)
+            .collection("followedArtists").document(artistId)
+        if (isFollowed) {
+            docRef.set(
+                mapOf(
+                    "artistId" to artistId,
+                    "followedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        } else {
+            docRef.delete()
+        }
+    }
+
+    override suspend fun saveRecentSearch(uid: String, term: String) {
+        val clean = term.trim().take(100)
+        if (clean.isEmpty()) return
+        val docId = "q_${clean.lowercase().hashCode().toUInt().toString(16)}"
+        db.collection("users").document(uid)
+            .collection("recentSearches").document(docId)
+            .set(
+                mapOf(
+                    "term" to clean,
+                    "searchedAt" to FieldValue.serverTimestamp()
+                )
+            )
+    }
+
+    override suspend fun clearRecentSearches(uid: String) {
+        val ref = db.collection("users").document(uid).collection("recentSearches")
+        val snap = ref.get().await()
+        if (snap.isEmpty) return
+        val batch = db.batch()
+        snap.documents.forEach { batch.delete(it.reference) }
+        batch.commit().await()
     }
 
     override suspend fun appendHistory(uid: String, songId: String) {

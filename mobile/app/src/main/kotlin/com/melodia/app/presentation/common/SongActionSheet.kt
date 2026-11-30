@@ -97,7 +97,11 @@ fun SongActionSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Hi-Res FLAC 24-bit • 192kHz",
+                        text = if (song.isLossless) {
+                            "Lossless FLAC • ${song.bitrateKbps} kbps"
+                        } else {
+                            "High Quality • ${song.bitrateKbps} kbps"
+                        },
                         color = HiResGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold

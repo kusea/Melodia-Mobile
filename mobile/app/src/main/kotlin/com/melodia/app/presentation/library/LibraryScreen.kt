@@ -17,12 +17,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,8 +62,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.melodia.app.R
+import com.melodia.app.domain.model.Album
+import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
 import com.melodia.app.presentation.theme.DeepVioletSeed
@@ -68,9 +76,16 @@ import com.melodia.app.presentation.theme.NeonViolet
 fun LibraryScreen(
     playlists: List<Playlist>,
     favoriteSongs: List<Song>,
+    followedArtists: List<Artist> = emptyList(),
+    albums: List<Album> = emptyList(),
+    downloadedSongs: List<Song> = emptyList(),
     onPlaylistClick: (String) -> Unit,
     onLikedSongsClick: () -> Unit,
     onHistoryClick: () -> Unit = {},
+    onArtistClick: (String) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    onDownloadedSongClick: (Song) -> Unit = {},
+    onSongMoreClick: (Song) -> Unit = {},
     onCreatePlaylist: (String, String, Boolean) -> Unit,
     onRenamePlaylist: (String, String) -> Unit = { _, _ -> },
     onDeletePlaylist: (String) -> Unit = {},
@@ -81,6 +96,13 @@ fun LibraryScreen(
     var deleteTarget by remember { mutableStateOf<Playlist?>(null) }
     var selectedFilter by remember { mutableStateOf("All") }
     val filters = listOf("All", "Playlists", "Artists", "Albums", "Downloaded")
+    val itemCount = when (selectedFilter) {
+        "Playlists" -> playlists.size + 1
+        "Artists" -> followedArtists.size
+        "Albums" -> albums.size
+        "Downloaded" -> downloadedSongs.size
+        else -> playlists.size + followedArtists.size + albums.size + 1
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -106,7 +128,7 @@ fun LibraryScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${playlists.size + 1} items",
+                        text = "$itemCount items",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -156,8 +178,9 @@ fun LibraryScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Pinned Liked Songs Card (Figma Page 9)
-                item {
+                if (selectedFilter == "All" || selectedFilter == "Playlists") {
+                    // Pinned Liked Songs Card (Figma Page 9)
+                    item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -259,6 +282,7 @@ fun LibraryScreen(
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                    if (playlist.coverUrl.isNotBlank()) {
                         AsyncImage(
                             model = playlist.coverUrl,
                             contentDescription = playlist.name,
@@ -267,6 +291,22 @@ fun LibraryScreen(
                                 .clip(RoundedCornerShape(12.dp)),
                             contentScale = ContentScale.Crop
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.linearGradient(listOf(DeepVioletSeed, NeonViolet))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = playlist.name,
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
 
                         Spacer(modifier = Modifier.width(16.dp))
 
@@ -304,12 +344,196 @@ fun LibraryScreen(
                                         renameTarget = playlist
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        deleteTarget = playlist
+                                    DropdownMenuItem(
+                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            deleteTarget = playlist
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (selectedFilter == "All" || selectedFilter == "Artists") {
+                    if (followedArtists.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "FOLLOWED ARTISTS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.2.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                        items(followedArtists) { artist ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onArtistClick(artist.id) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (artist.imageUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = artist.imageUrl,
+                                        contentDescription = artist.name,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = artist.name,
+                                            tint = NeonViolet
+                                        )
                                     }
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = artist.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Artist • ${artist.topSongs.size} tracks",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else if (selectedFilter == "Artists") {
+                        item {
+                            Text(
+                                text = "No followed artists yet. Tap Follow on any artist page to save them here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (selectedFilter == "All" || selectedFilter == "Albums") {
+                    if (albums.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "ALBUMS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.2.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                        items(albums) { album ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onAlbumClick(album.id) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (album.coverUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = album.coverUrl,
+                                        contentDescription = album.title,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Album,
+                                            contentDescription = album.title,
+                                            tint = NeonViolet
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = album.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Album • ${album.artist} • ${album.releaseYear}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    } else if (selectedFilter == "Albums") {
+                        item {
+                            Text(
+                                text = "No albums available yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (selectedFilter == "Downloaded") {
+                    if (downloadedSongs.isNotEmpty()) {
+                        items(downloadedSongs) { song ->
+                            SongItemRow(
+                                song = song,
+                                onSongClick = { onDownloadedSongClick(song) },
+                                onMoreClick = { onSongMoreClick(song) }
+                            )
+                        }
+                    } else {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DownloadDone,
+                                    contentDescription = "No downloads",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "No downloaded tracks yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

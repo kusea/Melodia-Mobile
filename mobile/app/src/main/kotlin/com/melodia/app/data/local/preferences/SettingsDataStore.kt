@@ -36,6 +36,10 @@ class SettingsDataStore(private val context: Context) {
         preferences[KEY_AUDIO_QUALITY] ?: "320 kbps"
     }
 
+    val isTextScalingEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[KEY_TEXT_SCALING] ?: false
+    }
+
     suspend fun setThemeMode(mode: String) {
         context.dataStore.edit { preferences ->
             preferences[KEY_THEME] = mode
@@ -57,6 +61,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setAudioQuality(quality: String) {
         context.dataStore.edit { preferences ->
             preferences[KEY_AUDIO_QUALITY] = quality
+        }
+    }
+
+    suspend fun setTextScalingEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_TEXT_SCALING] = enabled
         }
     }
 }

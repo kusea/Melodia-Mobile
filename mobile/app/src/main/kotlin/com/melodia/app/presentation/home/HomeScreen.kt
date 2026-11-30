@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -53,10 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.melodia.app.R
-import com.melodia.app.data.remote.mock.MockDataProvider
 import com.melodia.app.domain.model.Artist
+import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.model.SonicChemistryMatch
+import com.melodia.app.domain.repository.CatalogSyncStatus
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurface
@@ -72,14 +75,34 @@ fun HomeScreen(
     jumpBackIn: List<Song>,
     popularArtists: List<Artist>,
     curatedPlaylists: List<Playlist>,
+    newReleases: List<Song> = emptyList(),
+    genres: List<Genre> = emptyList(),
+    sonicChemistry: SonicChemistryMatch? = null,
+    syncStatus: CatalogSyncStatus = CatalogSyncStatus(),
     onSongClick: (Song) -> Unit,
+    onSonicChemistryClick: (List<Song>) -> Unit = {},
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by remember { mutableStateOf("All") }
-    val categories = listOf("All", "Music", "Podcasts", "Ambient", "Focus")
+    val categories = remember(genres, quickPicks, newReleases) {
+        val dynamic = (genres.map { it.name } + (quickPicks + newReleases).flatMap { it.genres })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        listOf("All") + dynamic
+    }
+
+    fun matchesCategory(song: Song): Boolean {
+        if (selectedCategory == "All") return true
+        return song.genres.any { it.equals(selectedCategory, ignoreCase = true) }
+    }
+
+    val filteredQuickPicks = remember(quickPicks, selectedCategory) { quickPicks.filter(::matchesCategory) }
+    val filteredJumpBackIn = remember(jumpBackIn, selectedCategory) { jumpBackIn.filter(::matchesCategory) }
+    val filteredNewReleases = remember(newReleases, selectedCategory) { newReleases.filter(::matchesCategory) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -154,198 +177,398 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Quick Picks (Grid of 2 columns)
-            Text(
-                text = stringResource(R.string.quick_picks),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                quickPicks.chunked(2).forEach { rowSongs ->
+            if (syncStatus.isLoading && quickPicks.isEmpty()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        rowSongs.forEach { song ->
-                            QuickPickCard(
-                                song = song,
-                                onClick = { onSongClick(song) },
-                                modifier = Modifier.weight(1f)
+                        CircularProgressIndicator(
+                            color = NeonViolet,
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 3.dp
+                        )
+                        Column {
+                            Text(
+                                text = "Syncing catalog...",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                        }
-                        if (rowSongs.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = "Fetching tracks, artists, and playlists from Firestore.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // Sonic Chemistry Card (Figma Page 1 & 2)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .clip(RoundedCornerShape(20.dp)),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-            ) {
-                Box(
+                Spacer(modifier = Modifier.height(20.dp))
+            } else if (syncStatus.errorMessage != null && quickPicks.isEmpty()) {
+                Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    Color(0xFF381E72),
-                                    Color(0xFF1E1035),
-                                    DarkSurface
-                                )
-                            )
-                        )
-                        .padding(20.dp)
+                        .padding(horizontal = 20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.sonic_chemistry),
-                                color = CyanAccent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp
-                            )
-                            Text(
-                                text = "98% MATCH",
-                                color = HiResGold,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .background(HiResGold.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
+                    Column(modifier = Modifier.padding(20.dp)) {
                         Text(
-                            text = "Celestial Pulse",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
+                            text = "Catalog sync issue",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.error
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = stringResource(R.string.match_desc),
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = syncStatus.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(20.dp))
+            } else if (quickPicks.isEmpty() && newReleases.isEmpty() && popularArtists.isEmpty()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = "No music in catalog yet",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Upload tracks via Admin Studio or the Melodia Web Admin to populate Home.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            // Quick Picks (Grid of 2 columns)
+            if (filteredQuickPicks.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.quick_picks),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    filteredQuickPicks.chunked(2).forEach { rowSongs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowSongs.forEach { song ->
+                                QuickPickCard(
+                                    song = song,
+                                    onClick = { onSongClick(song) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowSongs.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+
+            // Dynamic Sonic Chemistry Card
+            if (sonicChemistry != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onSonicChemistryClick(sonicChemistry.tracks) },
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF381E72),
+                                        Color(0xFF1E1035),
+                                        DarkSurface
+                                    )
+                                )
+                            )
+                            .padding(20.dp)
+                    ) {
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.sonic_chemistry),
+                                    color = CyanAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp
+                                )
+                                Text(
+                                    text = "${sonicChemistry.matchPercent}% MATCH",
+                                    color = HiResGold,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(HiResGold.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = sonicChemistry.title,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = sonicChemistry.reason,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+
+            // New Releases (Horizontal list)
+            if (filteredNewReleases.isNotEmpty()) {
+                Text(
+                    text = "New Releases",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(filteredNewReleases) { song ->
+                        Column(
+                            modifier = Modifier
+                                .width(140.dp)
+                                .clickable { onSongClick(song) }
+                        ) {
+                            AsyncImage(
+                                model = song.coverUrl,
+                                contentDescription = song.title,
+                                modifier = Modifier
+                                    .size(140.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = song.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = song.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+            }
 
             // Jump Back In (Horizontal list)
-            Text(
-                text = stringResource(R.string.jump_back_in),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            Text(
-                text = stringResource(R.string.pick_up_where_you_left_off),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+            if (filteredJumpBackIn.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.jump_back_in),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.pick_up_where_you_left_off),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                items(jumpBackIn) { song ->
-                    Column(
-                        modifier = Modifier
-                            .width(140.dp)
-                            .clickable { onSongClick(song) }
-                    ) {
-                        AsyncImage(
-                            model = song.coverUrl,
-                            contentDescription = song.title,
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(filteredJumpBackIn) { song ->
+                        Column(
                             modifier = Modifier
-                                .size(140.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = song.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                                .width(140.dp)
+                                .clickable { onSongClick(song) }
+                        ) {
+                            AsyncImage(
+                                model = song.coverUrl,
+                                contentDescription = song.title,
+                                modifier = Modifier
+                                    .size(140.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = song.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = song.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(28.dp))
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            // Curated Playlists / Made For You
+            if (curatedPlaylists.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.made_for_you),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.tuned_frequencies),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
-            // Popular Artists (Figma Page 1 & 2)
-            Text(
-                text = stringResource(R.string.popular_artists),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                items(popularArtists) { artist ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .width(120.dp)
-                            .clickable { onArtistClick(artist.id) }
-                    ) {
-                        AsyncImage(
-                            model = artist.imageUrl,
-                            contentDescription = artist.name,
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(curatedPlaylists) { playlist ->
+                        Column(
                             modifier = Modifier
-                                .size(110.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = artist.name,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${artist.monthlyListeners} listeners",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                                .width(148.dp)
+                                .clickable { onPlaylistClick(playlist.id) }
+                        ) {
+                            AsyncImage(
+                                model = playlist.coverUrl.ifBlank { playlist.songs.firstOrNull()?.coverUrl.orEmpty() },
+                                contentDescription = playlist.name,
+                                modifier = Modifier
+                                    .size(148.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = playlist.name,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${playlist.songCount} tracks • ${playlist.creatorName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+
+            // Popular Artists
+            if (popularArtists.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.popular_artists),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(popularArtists) { artist ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(120.dp)
+                                .clickable { onArtistClick(artist.id) }
+                        ) {
+                            AsyncImage(
+                                model = artist.imageUrl,
+                                contentDescription = artist.name,
+                                modifier = Modifier
+                                    .size(110.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = artist.name,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${artist.monthlyListeners} listeners",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -396,12 +619,38 @@ private fun QuickPickCard(
 @Preview(showBackground = true, backgroundColor = 0xFF111015, showSystemUi = true)
 @Composable
 private fun HomeScreenPreview() {
+    val previewSongs = listOf(
+        Song(
+            id = "preview_1",
+            title = "Midnight Echoes",
+            artist = "M83",
+            artistId = "a1",
+            album = "After Hours",
+            albumId = "al1",
+            durationSec = 214,
+            coverUrl = "",
+            audioUrl = "",
+            genres = listOf("Synthwave")
+        ),
+        Song(
+            id = "preview_2",
+            title = "Neon Drift",
+            artist = "Tycho",
+            artistId = "a2",
+            album = "Horizon",
+            albumId = "al2",
+            durationSec = 198,
+            coverUrl = "",
+            audioUrl = "",
+            genres = listOf("Ambient")
+        )
+    )
     MelodiaTheme {
         HomeScreen(
-            quickPicks = MockDataProvider.songs.take(6),
-            jumpBackIn = MockDataProvider.songs.drop(2).take(4),
-            popularArtists = MockDataProvider.artists,
-            curatedPlaylists = MockDataProvider.playlists,
+            quickPicks = previewSongs,
+            jumpBackIn = previewSongs,
+            popularArtists = listOf(Artist(id = "a1", name = "M83", bio = "", imageUrl = "", monthlyListeners = "12M")),
+            curatedPlaylists = emptyList(),
             onSongClick = {},
             onArtistClick = {},
             onPlaylistClick = {},

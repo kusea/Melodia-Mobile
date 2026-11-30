@@ -2,6 +2,7 @@ package com.melodia.app.di
 
 import android.content.Context
 import com.melodia.app.data.local.downloads.LocalDownloadStore
+import com.melodia.app.data.local.network.NetworkMonitor
 import com.melodia.app.data.local.preferences.SettingsDataStore
 import com.melodia.app.data.local.security.TokenStore
 import com.melodia.app.data.remote.firebase.FirebaseAuthGateway
@@ -25,6 +26,7 @@ interface AppContainer {
     val tokenStore: TokenStore
     val settingsDataStore: SettingsDataStore
     val localDownloadStore: LocalDownloadStore
+    val networkMonitor: NetworkMonitor
     val catalogRepository: CatalogRepository
     val playlistRepository: PlaylistRepository
     val authRepository: AuthRepository
@@ -37,6 +39,9 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     override val settingsDataStore: SettingsDataStore by lazy { SettingsDataStore(context) }
     override val localDownloadStore: LocalDownloadStore by lazy {
         LocalDownloadStore.getInstance(File(context.filesDir, "melodia_downloads"))
+    }
+    override val networkMonitor: NetworkMonitor by lazy {
+        NetworkMonitor(context)
     }
     override val catalogRepository: CatalogRepository by lazy {
         CatalogRepositoryImpl(

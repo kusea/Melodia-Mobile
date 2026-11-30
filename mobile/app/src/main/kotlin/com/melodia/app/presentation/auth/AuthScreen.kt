@@ -62,12 +62,18 @@ enum class AuthMode {
     SIGN_IN, SIGN_UP, GENRE_PICKER
 }
 
+private val FALLBACK_ONBOARDING_GENRES = listOf(
+    "Pop", "Hip-Hop", "Lo-Fi Chill", "Synthwave",
+    "Electronic", "R&B & Soul", "Indie", "Ambient"
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     onLoginSubmit: (String, String) -> Unit,
     onRegisterSubmit: (String, String, String, List<String>) -> Unit,
     onGuestLogin: () -> Unit,
+    availableGenreNames: List<String> = emptyList(),
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onClearError: () -> Unit = {},
@@ -79,15 +85,18 @@ fun AuthScreen(
     var password by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
-    val selectedGenres = remember { mutableStateListOf("Synthwave", "Lo-Fi Chill", "Cyberpunk EDM") }
+    val selectedGenres = remember { mutableStateListOf<String>() }
 
     val displayedError = localError ?: errorMessage
 
-    val allGenres = listOf(
-        "Synthwave", "Lo-Fi Chill", "Cyberpunk EDM", "Dream Pop",
-        "Ambient & Drone", "Deep House", "Neo-Soul", "Vaporwave",
-        "Post-Rock", "Electronic", "Downtempo", "Ethereal"
-    )
+    val allGenres = remember(availableGenreNames) {
+        availableGenreNames
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .ifEmpty { FALLBACK_ONBOARDING_GENRES }
+    }
+    val requiredGenreCount = minOf(3, allGenres.size).coerceAtLeast(1)
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -443,7 +452,7 @@ fun AuthScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
                         shape = RoundedCornerShape(24.dp),
-                        enabled = selectedGenres.size >= 3 && !isLoading,
+                        enabled = selectedGenres.size >= requiredGenreCount && !isLoading,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
@@ -456,7 +465,11 @@ fun AuthScreen(
                             )
                         } else {
                             Text(
-                                text = if (selectedGenres.size >= 3) "Personalize My Music (${selectedGenres.size})" else "Select at least 3",
+                                text = if (selectedGenres.size >= requiredGenreCount) {
+                                    "Personalize My Music (${selectedGenres.size})"
+                                } else {
+                                    "Select at least $requiredGenreCount"
+                                },
                                 fontWeight = FontWeight.Bold
                             )
                         }

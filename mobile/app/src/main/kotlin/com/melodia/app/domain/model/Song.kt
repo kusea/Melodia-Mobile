@@ -18,7 +18,9 @@ data class Song(
     val playCount: Long = 0L,
     val releaseDateMs: Long? = null,
     val genreIds: List<String> = emptyList(),
-    val genres: List<String> = emptyList()
+    val genres: List<String> = emptyList(),
+    val artistIds: List<String> = emptyList(),
+    val artists: List<String> = emptyList()
 ) {
     val durationFormatted: String
         get() {

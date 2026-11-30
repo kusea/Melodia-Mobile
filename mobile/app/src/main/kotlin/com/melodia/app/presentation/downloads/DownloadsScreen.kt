@@ -21,7 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -115,7 +117,36 @@ fun DownloadsScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Offline Mode Ready Banner (Figma Page 8)
+                    // Dynamic Offline Status Banner
+                    val hasFailed = activeTasks.any { it.status == DownloadStatus.FAILED }
+                    val hasInProgress = activeTasks.any {
+                        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+                    }
+                    val bannerIcon = when {
+                        hasFailed -> Icons.Default.Warning
+                        hasInProgress -> Icons.Default.CloudDownload
+                        downloadedSongs.isNotEmpty() -> Icons.Default.CheckCircle
+                        else -> Icons.Default.DownloadDone
+                    }
+                    val bannerTint = when {
+                        hasFailed -> HiResGold
+                        hasInProgress -> NeonViolet
+                        downloadedSongs.isNotEmpty() -> CyanAccent
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val bannerTitle = when {
+                        hasFailed -> "Some Downloads Failed"
+                        hasInProgress -> "Downloads in Progress"
+                        downloadedSongs.isNotEmpty() -> stringResource(R.string.offline_mode_ready)
+                        else -> "No Offline Tracks Yet"
+                    }
+                    val bannerSubtitle = when {
+                        hasFailed -> "Tap retry below or check your network connection."
+                        hasInProgress -> "${activeTasks.size} track(s) syncing for offline playback."
+                        downloadedSongs.isNotEmpty() -> stringResource(R.string.all_cached_ready)
+                        else -> "Download songs from the player or song menu to listen offline."
+                    }
+
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -128,24 +159,45 @@ fun DownloadsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Ready",
-                                tint = CyanAccent,
+                                imageVector = bannerIcon,
+                                contentDescription = bannerTitle,
+                                tint = bannerTint,
                                 modifier = Modifier.size(28.dp)
                             )
                             Spacer(modifier = Modifier.width(16.dp))
                             Column {
                                 Text(
-                                    text = stringResource(R.string.offline_mode_ready),
+                                    text = bannerTitle,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = stringResource(R.string.all_cached_ready),
+                                    text = bannerSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val filterOptions = listOf("All", "Completed", "Active")
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filterOptions) { filter ->
+                            FilterChip(
+                                selected = selectedFilter == filter,
+                                onClick = { selectedFilter = filter },
+                                label = { Text(filter) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NeonViolet,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                shape = RoundedCornerShape(20.dp)
+                            )
                         }
                     }
 
@@ -243,7 +295,7 @@ fun DownloadsScreen(
             }
 
             // Active Downloads Progress (Figma Page 13)
-            if (activeTasks.isNotEmpty()) {
+            if ((selectedFilter == "All" || selectedFilter == "Active") && activeTasks.isNotEmpty()) {
                 item {
                     Text(
                         text = "ACTIVE DOWNLOADS (${activeTasks.size})",
@@ -307,8 +359,13 @@ fun DownloadsScreen(
                                     )
                                 }
                             }
+                            val speedText = if (task.speedBytesPerSec > 0L) {
+                                " • ${formatBytes(task.speedBytesPerSec)}/s"
+                            } else {
+                                ""
+                            }
                             Text(
-                                text = "${task.artist} • ${task.status.name}",
+                                text = "${task.artist} • ${task.status.name}$speedText",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -330,7 +387,8 @@ fun DownloadsScreen(
             }
 
             // Shuffle All Button
-            item {
+            if (selectedFilter == "All" || selectedFilter == "Completed") {
+                item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -406,6 +464,22 @@ fun DownloadsScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+            }
+            } else if (selectedFilter == "Active" && activeTasks.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "No active downloads",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }

@@ -36,6 +36,7 @@ class DownloadWorker(
 
         const val KEY_PROGRESS_BYTES = "downloadedBytes"
         const val KEY_TOTAL_BYTES = "totalBytes"
+        const val KEY_SPEED_BPS = "speedBytesPerSec"
 
         private val httpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -65,6 +66,7 @@ class DownloadWorker(
                 val body = response.body ?: return Result.failure()
                 val totalBytes = body.contentLength().coerceAtLeast(0L)
                 var downloadedBytes = 0L
+                val startedAtMs = System.currentTimeMillis()
 
                 body.byteStream().use { input ->
                     FileOutputStream(tempFile).use { rawOut ->
@@ -83,13 +85,16 @@ class DownloadWorker(
 
                                 if (downloadedBytes - lastProgressReport >= 128 * 1024 || downloadedBytes == totalBytes) {
                                     lastProgressReport = downloadedBytes
+                                    val elapsedSec = ((System.currentTimeMillis() - startedAtMs) / 1000.0).coerceAtLeast(0.1)
+                                    val speedBps = (downloadedBytes / elapsedSec).toLong().coerceAtLeast(0L)
                                     setProgress(
                                         workDataOf(
                                             KEY_SONG_ID to songId,
                                             KEY_TITLE to title,
                                             KEY_ARTIST to artist,
                                             KEY_PROGRESS_BYTES to downloadedBytes,
-                                            KEY_TOTAL_BYTES to totalBytes.coerceAtLeast(downloadedBytes)
+                                            KEY_TOTAL_BYTES to totalBytes.coerceAtLeast(downloadedBytes),
+                                            KEY_SPEED_BPS to speedBps
                                         )
                                     )
                                 }

@@ -156,7 +156,11 @@ fun QueueSheet(
                             )
                         }
                         Text(
-                            text = "Master",
+                            text = if (currentSong.isLossless) {
+                                "Lossless"
+                            } else {
+                                "${currentSong.bitrateKbps} kbps"
+                            },
                             color = HiResGold,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

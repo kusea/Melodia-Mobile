@@ -8,9 +8,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.melodia.app.presentation.MelodiaAppRoot
 import com.melodia.app.presentation.theme.MelodiaTheme
 
@@ -23,18 +26,26 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by appContainer.settingsDataStore.themeMode.collectAsState(initial = "DARK")
+            val isTextScalingEnabled by appContainer.settingsDataStore.isTextScalingEnabled.collectAsState(initial = false)
             val isDark = when (themeMode) {
                 "LIGHT" -> false
                 "SYSTEM" -> isSystemInDarkTheme()
                 else -> true
             }
+            val currentDensity = LocalDensity.current
+            val scaledDensity = Density(
+                density = currentDensity.density,
+                fontScale = currentDensity.fontScale * if (isTextScalingEnabled) 1.15f else 1f
+            )
 
-            MelodiaTheme(darkTheme = isDark) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    MelodiaAppRoot(container = appContainer)
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                MelodiaTheme(darkTheme = isDark) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        MelodiaAppRoot(container = appContainer)
+                    }
                 }
             }
         }

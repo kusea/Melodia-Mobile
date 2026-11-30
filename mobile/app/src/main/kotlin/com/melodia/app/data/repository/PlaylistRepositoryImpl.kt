@@ -43,8 +43,7 @@ class PlaylistRepositoryImpl(
                 name = sp.name,
                 description = sp.description,
                 coverUrl = sp.coverUrl.ifBlank {
-                    resolvedSongs.firstOrNull()?.coverUrl
-                        ?: "https://picsum.photos/seed/${sp.id}/400/400"
+                    resolvedSongs.firstOrNull()?.coverUrl.orEmpty()
                 },
                 creatorName = sp.creatorName,
                 isPublic = sp.isPublic,
@@ -76,7 +75,7 @@ class PlaylistRepositoryImpl(
             id = "pl_${UUID.randomUUID().toString().take(8)}",
             name = cleanName,
             description = description.trim(),
-            coverUrl = "https://picsum.photos/seed/${cleanName.hashCode()}/400/400",
+            coverUrl = "",
             creatorName = user.displayName.ifBlank { "You" },
             isPublic = isPublic,
             songIds = emptyList()

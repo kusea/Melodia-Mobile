@@ -5,6 +5,7 @@ import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.model.SonicChemistryMatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -16,10 +17,18 @@ enum class AddSongOutcome {
     PLAYLIST_NOT_FOUND
 }
 
+data class CatalogSyncStatus(
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null
+)
+
 interface CatalogRepository {
+    fun getCatalogSyncStatus(): Flow<CatalogSyncStatus> = flowOf(CatalogSyncStatus(isLoading = false))
     fun getAllSongs(): Flow<List<Song>> = getQuickPicks()
     fun getQuickPicks(): Flow<List<Song>>
     fun getJumpBackIn(): Flow<List<Song>>
+    fun getNewReleases(): Flow<List<Song>> = flowOf(emptyList())
+    fun getSonicChemistry(): Flow<SonicChemistryMatch?> = flowOf(null)
     fun getPopularArtists(): Flow<List<Artist>>
     fun getCuratedMixes(): Flow<List<Playlist>>
     fun getGenres(): Flow<List<Genre>> = flowOf(emptyList())
@@ -32,6 +41,10 @@ interface CatalogRepository {
     fun getAlbumById(id: String): Flow<Album?>
     fun getFavorites(): Flow<List<Song>>
     suspend fun toggleFavorite(songId: String)
+    suspend fun toggleFollowArtist(artistId: String) {}
+    fun getRecentSearches(): Flow<List<String>> = flowOf(emptyList())
+    suspend fun saveRecentSearch(term: String) {}
+    suspend fun clearRecentSearches() {}
     fun getListeningHistory(): Flow<List<Song>>
     suspend fun recordPlayHistory(songId: String)
     suspend fun recordQualifiedPlay(song: Song) {}

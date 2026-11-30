@@ -68,6 +68,7 @@ class DownloadRepositoryImpl(
                 val artist = info.progress.getString(DownloadWorker.KEY_ARTIST) ?: meta?.artist ?: ""
                 val downloaded = info.progress.getLong(DownloadWorker.KEY_PROGRESS_BYTES, 0L)
                 val total = info.progress.getLong(DownloadWorker.KEY_TOTAL_BYTES, 0L)
+                val speedBps = info.progress.getLong(DownloadWorker.KEY_SPEED_BPS, 0L)
                 val status = when (info.state) {
                     WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> DownloadStatus.QUEUED
                     WorkInfo.State.RUNNING -> DownloadStatus.DOWNLOADING
@@ -81,7 +82,7 @@ class DownloadRepositoryImpl(
                     coverUrl = meta?.coverUrl.orEmpty(),
                     totalBytes = total.coerceAtLeast(1L),
                     downloadedBytes = downloaded,
-                    speedBytesPerSec = 0L,
+                    speedBytesPerSec = speedBps,
                     status = status
                 )
             }

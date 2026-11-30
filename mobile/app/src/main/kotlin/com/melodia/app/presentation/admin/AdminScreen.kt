@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.melodia.app.data.remote.firebase.FirebaseProvider
-import com.melodia.app.data.remote.firebase.FirestoreCatalogSeeder
 import com.melodia.app.data.remote.firebase.FirestoreMappers
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
@@ -205,24 +204,7 @@ fun AdminScreen(
                 )
             }
 
-            if (isAdminRole) {
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            isSaving = true
-                            FirestoreCatalogSeeder.seedIfEmpty(FirebaseProvider.firestore)
-                            loadCatalogData()
-                            isSaving = false
-                            statusMessage = "Starter catalog checked/seeded to Firestore."
-                        }
-                    },
-                    enabled = !isSaving,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Seed Starter Catalog to Firestore")
-                }
-            } else if (lockedArtistId.isBlank()) {
+            if (!isAdminRole && lockedArtistId.isBlank()) {
                 Text(
                     text = "Your Artist account does not have a linked artistId yet. Ask an Admin to link your artist profile.",
                     color = CyanAccent,
@@ -418,6 +400,8 @@ fun AdminScreen(
                                 "title" to title.trim(),
                                 "artist" to artist.trim(),
                                 "artistId" to resolvedArtistId,
+                                "artistIds" to listOf(resolvedArtistId).filter { it.isNotBlank() },
+                                "artists" to listOf(artist.trim()).filter { it.isNotBlank() },
                                 "album" to resolvedAlbumName,
                                 "albumId" to resolvedAlbumId,
                                 "durationSec" to durationSec,

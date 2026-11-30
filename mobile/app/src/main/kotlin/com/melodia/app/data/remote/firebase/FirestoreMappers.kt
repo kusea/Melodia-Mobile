@@ -24,11 +24,33 @@ object FirestoreMappers {
         }
         val genreIds = (data["genreIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
         val genres = (data["genres"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val rawArtist = data["artist"] as? String ?: "Unknown Artist"
+        val rawArtistId = data["artistId"] as? String ?: ""
+        val artistIds = (data["artistIds"] as? List<*>)
+            ?.filterIsInstance<String>()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+            .ifEmpty { if (rawArtistId.isNotBlank()) listOf(rawArtistId) else emptyList() }
+        val artists = (data["artists"] as? List<*>)
+            ?.filterIsInstance<String>()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+            .ifEmpty {
+                if (rawArtist.isNotBlank() && rawArtist != "Unknown Artist") {
+                    rawArtist.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                } else {
+                    emptyList()
+                }
+            }
+        val effectiveArtist = if (artists.isNotEmpty()) artists.joinToString(", ") else rawArtist
+        val effectiveArtistId = rawArtistId.ifBlank { artistIds.firstOrNull().orEmpty() }
         return Song(
             id = id,
             title = data["title"] as? String ?: "Unknown Title",
-            artist = data["artist"] as? String ?: "Unknown Artist",
-            artistId = data["artistId"] as? String ?: "",
+            artist = effectiveArtist,
+            artistId = effectiveArtistId,
             album = data["album"] as? String ?: "Single",
             albumId = data["albumId"] as? String ?: "",
             durationSec = (data["durationSec"] as? Number)?.toInt() ?: 0,
@@ -42,7 +64,9 @@ object FirestoreMappers {
             playCount = (data["playCount"] as? Number)?.toLong() ?: 0L,
             releaseDateMs = releaseDateMs,
             genreIds = genreIds,
-            genres = genres
+            genres = genres,
+            artistIds = artistIds,
+            artists = artists
         )
     }
 
@@ -50,6 +74,8 @@ object FirestoreMappers {
         "title" to song.title,
         "artist" to song.artist,
         "artistId" to song.artistId,
+        "artistIds" to song.artistIds.ifEmpty { if (song.artistId.isNotBlank()) listOf(song.artistId) else emptyList() },
+        "artists" to song.artists.ifEmpty { if (song.artist.isNotBlank()) listOf(song.artist) else emptyList() },
         "album" to song.album,
         "albumId" to song.albumId,
         "durationSec" to song.durationSec,

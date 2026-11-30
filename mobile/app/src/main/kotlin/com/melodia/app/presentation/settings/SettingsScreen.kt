@@ -1,5 +1,7 @@
 package com.melodia.app.presentation.settings
 
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,11 +72,13 @@ fun SettingsScreen(
     audioQuality: String = "320 kbps",
     isWifiOnly: Boolean = true,
     isOfflineModeOnly: Boolean = false,
+    isTextScalingEnabled: Boolean = false,
     melodiaUsedBytes: Long = 0L,
     onThemeModeChange: (String) -> Unit = {},
     onAudioQualityChange: (String) -> Unit = {},
     onWifiOnlyChange: (Boolean) -> Unit = {},
     onOfflineModeChange: (Boolean) -> Unit = {},
+    onTextScalingChange: (Boolean) -> Unit = {},
     onClearCache: () -> Unit = {},
     onOpenAdmin: () -> Unit = {},
     onRequestArtistRole: (String) -> Unit = {},
@@ -84,7 +88,27 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var fontScaleSupport by remember { mutableStateOf(true) }
+    val versionInfo = remember(context) {
+        runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            val name = info.versionName ?: "1.0"
+            "Melodia v$name (Build $code)"
+        }.getOrElse { "Melodia" }
+    }
     var showArtistRequestDialog by remember { mutableStateOf(false) }
     var artistStageNameInput by remember { mutableStateOf(currentUser?.displayName.orEmpty()) }
 
@@ -160,7 +184,7 @@ fun SettingsScreen(
                                 currentUser?.isGuest == true -> "GUEST"
                                 currentUser?.role == "admin" -> "ADMIN"
                                 currentUser?.role == "artist" -> "ARTIST"
-                                else -> "PREMIUM"
+                                else -> "MEMBER"
                             }
                             val badgeColor = when {
                                 currentUser?.isGuest == true -> CyanAccent
@@ -381,8 +405,8 @@ fun SettingsScreen(
                             )
                         }
                         Switch(
-                            checked = fontScaleSupport,
-                            onCheckedChange = { fontScaleSupport = it },
+                            checked = isTextScalingEnabled,
+                            onCheckedChange = onTextScalingChange,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = NeonViolet
@@ -498,7 +522,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Melodia v4.2.0 • Material 3 Engine\nBuild 8902-RELEASE (ARM64-v8a)",
+                    text = "$versionInfo • Material 3 • ${Build.SUPPORTED_ABIS.firstOrNull() ?: "Android"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF71717A)
                 )

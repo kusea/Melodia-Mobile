@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
@@ -106,13 +107,25 @@ fun PlaylistDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(280.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
                 ) {
-                    AsyncImage(
-                        model = playlist.coverUrl,
-                        contentDescription = playlist.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
+                    val coverModel = playlist.coverUrl.ifBlank { playlist.songs.firstOrNull()?.coverUrl.orEmpty() }
+                    if (coverModel.isNotBlank()) {
+                        AsyncImage(
+                            model = coverModel,
+                            contentDescription = playlist.name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = playlist.name,
+                            tint = NeonViolet,
+                            modifier = Modifier.size(72.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
@@ -134,9 +147,15 @@ fun PlaylistDetailScreen(
             // Playlist Metadata
             item {
                 Column(modifier = Modifier.padding(20.dp)) {
+                    val isAllLossless = playlist.songs.isNotEmpty() && playlist.songs.all { it.isLossless }
+                    val badgeText = when {
+                        isAllLossless -> "LOSSLESS PLAYLIST"
+                        playlist.isPublic -> "PUBLIC PLAYLIST"
+                        else -> "PRIVATE PLAYLIST"
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "DOLBY ATMOS",
+                            text = badgeText,
                             color = HiResGold,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

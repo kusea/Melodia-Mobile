@@ -127,6 +127,16 @@ service cloud.firestore {
     //   - songId: string (required, 1..100 chars)
     //   - playedAt: timestamp (required)
     //
+    // Subcollection: users/{uid}/followedArtists/{artistId}
+    // Fields:
+    //   - artistId: string (required, == document ID, 1..100 chars, immutable)
+    //   - followedAt: timestamp (required)
+    //
+    // Subcollection: users/{uid}/recentSearches/{termId}
+    // Fields:
+    //   - term: string (required, 1..100 chars)
+    //   - searchedAt: timestamp (required)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -427,6 +437,21 @@ service cloud.firestore {
         data.playedAt is timestamp;
     }
 
+    function isValidFollowedArtist(data, docArtistId) {
+      return hasRequiredFields(['artistId', 'followedAt']) &&
+        hasOnlyAllowedFields(['artistId', 'followedAt']) &&
+        isStringWithLength(data.artistId, 1, 100) &&
+        data.artistId == docArtistId &&
+        data.followedAt is timestamp;
+    }
+
+    function isValidRecentSearch(data) {
+      return hasRequiredFields(['term', 'searchedAt']) &&
+        hasOnlyAllowedFields(['term', 'searchedAt']) &&
+        isStringWithLength(data.term, 1, 100) &&
+        data.searchedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -661,6 +686,31 @@ service cloud.firestore {
         allow update: if isNonAnonymousOwner(uid) &&
           isActiveUserIfPresent(uid) &&
           isValidHistoryEntry(request.resource.data);
+        allow delete: if isNonAnonymousOwner(uid) && isActiveUserIfPresent(uid);
+      }
+
+      // User-owned followed artists (non-anonymous authenticated owner only)
+      match /followedArtists/{artistId} {
+        allow read: if isNonAnonymousOwner(uid);
+        allow create: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidFollowedArtist(request.resource.data, artistId);
+        allow update: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidFollowedArtist(request.resource.data, artistId) &&
+          areImmutableFieldsUnchanged(['artistId']);
+        allow delete: if isNonAnonymousOwner(uid) && isActiveUserIfPresent(uid);
+      }
+
+      // User-owned recent searches (non-anonymous authenticated owner only)
+      match /recentSearches/{termId} {
+        allow read: if isNonAnonymousOwner(uid);
+        allow create: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidRecentSearch(request.resource.data);
+        allow update: if isNonAnonymousOwner(uid) &&
+          isActiveUserIfPresent(uid) &&
+          isValidRecentSearch(request.resource.data);
         allow delete: if isNonAnonymousOwner(uid) && isActiveUserIfPresent(uid);
       }
     }
