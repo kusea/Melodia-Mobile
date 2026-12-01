@@ -5,33 +5,52 @@ import com.melodia.app.data.remote.firebase.AuthGateway
 import com.melodia.app.data.remote.firebase.FirebaseAuthGateway
 import com.melodia.app.domain.model.User
 import com.melodia.app.domain.repository.AuthRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class AuthRepositoryImpl(
     private val tokenStore: TokenStoreInterface,
     private val authGateway: AuthGateway = FirebaseAuthGateway(),
-    scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    private val onLogoutCleanup: suspend () -> Unit = {}
 ) : AuthRepository {
 
     private val currentUserFlow = MutableStateFlow<User?>(null)
+    private val existingUid = authGateway.currentUserId()?.takeIf { it.isNotBlank() }
+    private val _isSessionRestoring = MutableStateFlow(existingUid != null)
+    override val isSessionRestoring: StateFlow<Boolean> = _isSessionRestoring.asStateFlow()
 
     init {
-        val existingUid = authGateway.currentUserId()
-        if (!existingUid.isNullOrBlank()) {
+        if (existingUid != null) {
             scope.launch {
-                val restored = runCatching { authGateway.fetchUserProfile(existingUid) }.getOrNull()
-                if (restored != null) {
+                try {
+                    val restored = try {
+                        authGateway.fetchUserProfile(existingUid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: IllegalStateException) {
+                        // Account suspended or deactivated remotely: revoke local session.
+                        runCatching { authGateway.signOut() }
+                        tokenStore.clear()
+                        null
+                    } catch (_: Exception) {
+                        // Transient network/backend failure: preserve local Firebase Auth user offline.
+                        authGateway.cachedUser(existingUid)
+                    }
                     currentUserFlow.value = restored
-                } else {
-                    runCatching { authGateway.signOut() }
-                    tokenStore.clear()
-                    currentUserFlow.value = null
+                    if (restored == null) {
+                        runCatching { authGateway.signOut() }
+                        tokenStore.clear()
+                    }
+                } finally {
+                    _isSessionRestoring.value = false
                 }
             }
         }
@@ -85,7 +104,8 @@ class AuthRepositoryImpl(
     }
 
     override suspend fun logout() {
-        authGateway.signOut()
+        runCatching { onLogoutCleanup() }
+        runCatching { authGateway.signOut() }
         tokenStore.clear()
         currentUserFlow.value = null
     }

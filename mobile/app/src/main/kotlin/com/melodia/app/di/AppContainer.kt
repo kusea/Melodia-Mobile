@@ -63,7 +63,10 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     override val authRepository: AuthRepository by lazy {
         AuthRepositoryImpl(
             tokenStore = tokenStore,
-            authGateway = FirebaseAuthGateway(FirebaseProvider.auth, FirebaseProvider.firestore)
+            authGateway = FirebaseAuthGateway(FirebaseProvider.auth, FirebaseProvider.firestore),
+            onLogoutCleanup = {
+                downloadRepository.clearAllDownloads()
+            }
         )
     }
     override val downloadRepository: DownloadRepository by lazy {

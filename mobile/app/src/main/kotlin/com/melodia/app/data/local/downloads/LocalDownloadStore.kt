@@ -134,6 +134,33 @@ class LocalDownloadStore(private val baseDir: File) {
         }
     }
 
+    /**
+     * Deletes all downloaded encrypted files, partial files, and the index on logout.
+     */
+    fun clearAll() {
+        synchronized(lock) {
+            runCatching {
+                downloadsDir().listFiles()?.forEach { file ->
+                    if (file.isFile) {
+                        file.delete()
+                    }
+                }
+            }
+            runCatching {
+                _recordsFlow.value.forEach { rec ->
+                    File(rec.encryptedFilePath).delete()
+                }
+            }
+            runCatching {
+                if (indexFile.exists()) {
+                    indexFile.delete()
+                }
+                File(baseDir, "downloads_index.json.tmp").delete()
+            }
+            _recordsFlow.value = emptyList()
+        }
+    }
+
     private fun readFromDisk(): List<DownloadedSongRecord> {
         if (!indexFile.exists()) return emptyList()
         return runCatching {

@@ -25,6 +25,7 @@ class SettingsDataStore(private val context: Context) : RecentSearchLocalStore {
         val KEY_WIFI_ONLY = booleanPreferencesKey("download_wifi_only")
         val KEY_OFFLINE_MODE = booleanPreferencesKey("offline_mode_only")
         val KEY_TEXT_SCALING = booleanPreferencesKey("text_scaling")
+        val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     val themeMode: Flow<String> = context.dataStore.data.map { preferences ->
@@ -45,6 +46,10 @@ class SettingsDataStore(private val context: Context) : RecentSearchLocalStore {
 
     val isTextScalingEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[KEY_TEXT_SCALING] ?: false
+    }
+
+    val onboardingCompleted: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[KEY_ONBOARDING_COMPLETED] ?: false
     }
 
     suspend fun setThemeMode(mode: String) {
@@ -74,6 +79,12 @@ class SettingsDataStore(private val context: Context) : RecentSearchLocalStore {
     suspend fun setTextScalingEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[KEY_TEXT_SCALING] = enabled
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_ONBOARDING_COMPLETED] = completed
         }
     }
 

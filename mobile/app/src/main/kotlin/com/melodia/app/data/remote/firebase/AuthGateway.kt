@@ -12,6 +12,7 @@ import kotlinx.coroutines.tasks.await
 
 interface AuthGateway {
     fun currentUserId(): String?
+    fun cachedUser(uid: String): User? = null
     suspend fun signIn(email: String, password: String): Result<User>
     suspend fun register(username: String, email: String, password: String): Result<User>
     suspend fun signInAnonymously(): Result<User>
@@ -27,6 +28,26 @@ class FirebaseAuthGateway(
 ) : AuthGateway {
 
     override fun currentUserId(): String? = auth.currentUser?.uid
+
+    override fun cachedUser(uid: String): User? {
+        val current = auth.currentUser?.takeIf { it.uid == uid } ?: return null
+        return if (current.isAnonymous) {
+            User(
+                id = uid,
+                email = "guest@melodia.local",
+                displayName = "Guest Listener",
+                isGuest = true,
+                role = "user"
+            )
+        } else {
+            User(
+                id = uid,
+                email = current.email.orEmpty(),
+                displayName = current.displayName ?: current.email?.substringBefore("@") ?: "Listener",
+                isGuest = false
+            )
+        }
+    }
 
     override suspend fun signIn(email: String, password: String): Result<User> {
         return try {

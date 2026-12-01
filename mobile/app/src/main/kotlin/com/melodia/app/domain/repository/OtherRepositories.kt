@@ -5,6 +5,7 @@ import com.melodia.app.domain.model.SleepTimerConfig
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.model.User
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class DownloadEnqueueOutcome {
@@ -16,6 +17,8 @@ enum class DownloadEnqueueOutcome {
 }
 
 interface AuthRepository {
+    val isSessionRestoring: StateFlow<Boolean>
+        get() = MutableStateFlow(false)
     fun getCurrentUser(): Flow<User?>
     suspend fun login(email: String, password: String): Result<User>
     suspend fun register(username: String, email: String, password: String): Result<User>
@@ -32,6 +35,7 @@ interface DownloadRepository {
     suspend fun pauseDownload(songId: String)
     suspend fun resumeDownload(songId: String)
     suspend fun deleteDownload(songId: String)
+    suspend fun clearAllDownloads() {}
     fun getStorageInfo(): Flow<StorageInfo>
 }
 

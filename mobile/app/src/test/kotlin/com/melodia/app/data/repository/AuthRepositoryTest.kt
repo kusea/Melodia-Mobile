@@ -3,7 +3,11 @@ package com.melodia.app.data.repository
 import com.melodia.app.data.local.security.MemoryTokenStore
 import com.melodia.app.data.remote.firebase.AuthGateway
 import com.melodia.app.domain.model.User
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,15 +19,19 @@ import org.junit.Test
 
 private class FakeAuthGateway : AuthGateway {
     var signedInUser: User? = null
+    var initialUserId: String? = null
+    var cachedUserValue: User? = null
+    var fetchProfileException: Throwable? = null
     var nextSignInResult: Result<User>? = null
     var nextRegisterResult: Result<User>? = null
     var nextGuestResult: Result<User>? = null
     var signInCalled = false
     var registerCalled = false
+    var signOutCalled = false
     var savedGenres: Pair<String, List<String>>? = null
     var requestedArtist: Pair<String, String>? = null
 
-    override fun currentUserId(): String? = signedInUser?.id
+    override fun currentUserId(): String? = signedInUser?.id ?: initialUserId
 
     override suspend fun signIn(email: String, password: String): Result<User> {
         signInCalled = true
@@ -60,8 +68,12 @@ private class FakeAuthGateway : AuthGateway {
         ).also { result -> result.onSuccess { signedInUser = it } }
     }
 
-    override suspend fun fetchUserProfile(uid: String): User? =
-        signedInUser?.takeIf { it.id == uid }
+    override suspend fun fetchUserProfile(uid: String): User? {
+        fetchProfileException?.let { throw it }
+        return signedInUser?.takeIf { it.id == uid }
+    }
+
+    override fun cachedUser(uid: String): User? = cachedUserValue?.takeIf { it.id == uid }
 
     override suspend fun savePreferredGenres(uid: String, genres: List<String>) {
         savedGenres = uid to genres
@@ -73,7 +85,9 @@ private class FakeAuthGateway : AuthGateway {
     }
 
     override suspend fun signOut() {
+        signOutCalled = true
         signedInUser = null
+        initialUserId = null
     }
 }
 
@@ -188,5 +202,72 @@ class AuthRepositoryTest {
         assertEquals("pending", user?.artistRequestStatus)
         assertEquals("Aurora Waves", user?.requestedArtistName)
         assertEquals(user!!.id to "Aurora Waves", gateway.requestedArtist)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun coldStart_preservesCachedUser_whenFetchProfileThrowsTransientError() = runTest {
+        val cached = User(
+            id = "uid_1",
+            email = "u@test.com",
+            displayName = "User",
+            isGuest = false
+        )
+        tokenStore.userId = "uid_1"
+        gateway.initialUserId = "uid_1"
+        gateway.fetchProfileException = RuntimeException("network offline")
+        gateway.cachedUserValue = cached
+
+        val repo = AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = gateway,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        )
+        advanceUntilIdle()
+
+        assertFalse(repo.isSessionRestoring.value)
+        assertEquals("uid_1", repo.getCurrentUser().first()?.id)
+        assertEquals("uid_1", tokenStore.userId)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun coldStart_signsOutAndClearsToken_whenProfileSuspended() = runTest {
+        tokenStore.userId = "uid_1"
+        gateway.initialUserId = "uid_1"
+        gateway.fetchProfileException = IllegalStateException("Account has been suspended.")
+        gateway.cachedUserValue = User("uid_1", "u@test.com", "User", isGuest = false)
+
+        val repo = AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = gateway,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        )
+        advanceUntilIdle()
+
+        assertFalse(repo.isSessionRestoring.value)
+        assertNull(repo.getCurrentUser().first())
+        assertNull(tokenStore.userId)
+        assertTrue(gateway.signOutCalled)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun logout_invokesCleanupCallback_andClearsTokenStore() = runTest {
+        var cleanupCount = 0
+        val repo = AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = gateway,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            onLogoutCleanup = { cleanupCount++ }
+        )
+        repo.login("user@test.com", "validPass123")
+        assertNotNull(tokenStore.userId)
+
+        repo.logout()
+
+        assertEquals(1, cleanupCount)
+        assertNull(tokenStore.userId)
+        assertNull(repo.getCurrentUser().first())
     }
 }

@@ -162,6 +162,12 @@ class DownloadRepositoryImpl(
         localDownloadStore.deleteRecord(songId)
     }
 
+    override suspend fun clearAllDownloads() {
+        workManager.cancelAllWorkByTag(DOWNLOAD_TAG)
+        pendingMetadata.value = emptyMap()
+        localDownloadStore.clearAll()
+    }
+
     override fun getStorageInfo(): Flow<StorageInfo> =
         combine(
             localDownloadStore.recordsFlow,

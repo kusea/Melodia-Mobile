@@ -181,4 +181,44 @@ class DownloadPolicyTest {
             )
         )
     }
+
+    @Test
+    fun clearAll_deletesAllEncryptedFilesPartFilesAndIndex() = runTest {
+        val dir = tempFolder.newFolder("melodia_clear_all")
+        val store = LocalDownloadStore(dir)
+        val encFile = File(store.downloadsDir(), "s_10.enc").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val partFile = File(store.downloadsDir(), "s_11.raw.part").apply { writeBytes(byteArrayOf(4, 5)) }
+        store.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_10",
+                title = "Clear Track",
+                artist = "Artist",
+                artistId = "a_10",
+                album = "Album",
+                albumId = "al_10",
+                durationSec = 200,
+                audioUrl = "https://res.cloudinary.com/demo/video/upload/s_10.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = encFile.absolutePath,
+                sizeBytes = 3L,
+                downloadedAtEpochMs = 1700000000000L
+            )
+        )
+        val indexFile = File(dir, "downloads_index.json")
+        assertTrue(encFile.exists())
+        assertTrue(partFile.exists())
+        assertTrue(indexFile.exists())
+
+        store.clearAll()
+
+        assertTrue(store.getAllRecords().isEmpty())
+        assertTrue(store.recordsFlow.first().isEmpty())
+        assertFalse(encFile.exists())
+        assertFalse(partFile.exists())
+        assertFalse(indexFile.exists())
+    }
 }
