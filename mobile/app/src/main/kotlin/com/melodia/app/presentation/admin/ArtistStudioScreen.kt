@@ -258,7 +258,7 @@ fun ArtistStudioScreen(
                                             val cleanTitle = title.trim()
                                             val resolvedAlbum = albumName.trim().ifBlank { "Single" }
                                             val resolvedAlbumId = albumId.trim().ifBlank {
-                                                "alb_${resolvedAlbum.lowercase().replace(" ", "_")}"
+                                                ArtistStudioValidator.buildAlbumId(resolvedAlbum)
                                             }
                                             fallbackDataSource!!.createArtistSong(
                                                 song = Song(
@@ -308,7 +308,7 @@ fun ArtistStudioScreen(
                                             }
                                             val resolvedAlbum = albumName.trim().ifBlank { "Single" }
                                             val resolvedAlbumId = albumId.trim().ifBlank {
-                                                "alb_${resolvedAlbum.lowercase().replace(" ", "_")}"
+                                                ArtistStudioValidator.buildAlbumId(resolvedAlbum)
                                             }
                                             fallbackDataSource!!.updateArtistSong(
                                                 songId = editingSong.id,
@@ -718,7 +718,7 @@ private fun SongsStudioTab(
                 onValueChange = {
                     album = it
                     val matched = artistAlbums.find { al -> al.title.equals(it.trim(), ignoreCase = true) }
-                    albumId = matched?.id ?: "alb_${it.trim().ifBlank { "single" }.lowercase().replace(" ", "_")}"
+                    albumId = matched?.id ?: ArtistStudioValidator.buildAlbumId(it)
                 },
                 label = { Text(stringResource(R.string.artist_studio_album_name)) },
                 singleLine = true,
@@ -819,30 +819,42 @@ private fun SongsStudioTab(
                     onSetStatus(releaseDateResult.exceptionOrNull()?.message)
                     return@Button
                 }
+                val resolvedAlbum = album.trim().ifBlank { "Single" }
+                val resolvedAlbumId = albumId.trim().ifBlank {
+                    ArtistStudioValidator.buildAlbumId(resolvedAlbum)
+                }
+                val resolvedLyrics = lyrics.trim().ifBlank { null }
+                val selectedGenres = availableGenres.filter { selectedGenreIds.contains(it.id) }
+                val selectedGenreIdsList = selectedGenres.map { it.id }
+                val selectedGenreNamesList = selectedGenres.map { it.name }
                 val validationError = ArtistStudioValidator.validateSongInput(
                     title = title,
                     artist = artistDisplayName,
                     durationSec = durationSec,
                     audioUrl = audioUrl,
-                    coverUrl = coverUrl
+                    coverUrl = coverUrl,
+                    album = resolvedAlbum,
+                    albumId = resolvedAlbumId,
+                    lyrics = resolvedLyrics,
+                    genreIds = selectedGenreIdsList,
+                    genres = selectedGenreNamesList
                 )
                 if (validationError != null) {
                     onSetStatus(validationError)
                     return@Button
                 }
-                val selectedGenres = availableGenres.filter { selectedGenreIds.contains(it.id) }
                 onSaveSong(
                     editingSong,
                     title.trim(),
-                    album.trim().ifBlank { "Single" },
-                    albumId.ifBlank { "alb_${album.trim().ifBlank { "single" }.lowercase().replace(" ", "_")}" },
+                    resolvedAlbum,
+                    resolvedAlbumId,
                     durationSec,
                     releaseDateResult.getOrNull(),
                     audioUrl.trim(),
                     coverUrl.trim(),
-                    lyrics.trim().ifBlank { null },
-                    selectedGenres.map { it.id },
-                    selectedGenres.map { it.name },
+                    resolvedLyrics,
+                    selectedGenreIdsList,
+                    selectedGenreNamesList,
                     { resetForm() }
                 )
             },

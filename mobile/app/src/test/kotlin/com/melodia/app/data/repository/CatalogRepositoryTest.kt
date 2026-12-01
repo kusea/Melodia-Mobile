@@ -120,6 +120,7 @@ private class FakeCatalogDataSource : CatalogDataSource {
     var refreshCatalogCalls = 0
     var lastQualifiedPlayTriple: Triple<String, String, String>? = null
     val updatedSongIds = mutableListOf<String>()
+    val createdSongs = mutableListOf<Song>()
     val deletedSongIds = mutableListOf<String>()
     val deletedAlbumIds = mutableListOf<String>()
     var lastCascadedAlbumSongIds: List<String> = emptyList()
@@ -183,6 +184,11 @@ private class FakeCatalogDataSource : CatalogDataSource {
     override suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {
         recordQualifiedPlayCalls++
         lastQualifiedPlayTriple = Triple(uid, songId, artistId)
+    }
+
+    override suspend fun createArtistSong(song: Song, ownerUid: String): String {
+        createdSongs.add(song)
+        return "s_created_${createdSongs.size}"
     }
 
     override suspend fun updateArtistSong(
@@ -535,5 +541,65 @@ class CatalogRepositoryTest {
         assertEquals(setOf("s_01"), dataSource.lastProfileCascadedSongUpdates.keys)
         assertEquals("Aurora Prime", dataSource.lastProfileCascadedSongUpdates["s_01"]?.first)
         assertEquals(listOf("al_01"), dataSource.lastProfileCascadedAlbumIds)
+    }
+
+    @Test
+    fun artistSongCreateAndUpdate_boundAlbumIdAndRejectOverLimitInputs() = runTest {
+        authRepo.userFlow.value = User(
+            id = "u_art",
+            email = "artist@example.com",
+            displayName = "Aurora Waves",
+            role = "artist",
+            artistId = "a_01"
+        )
+        val longAlbum = "Long Custom Album Name ".repeat(6).trim() // ~137 chars <= 200
+        val created = catalogRepository.createArtistSong(
+            title = "Bounded Track",
+            artistName = "Aurora Waves",
+            albumName = longAlbum,
+            albumId = "",
+            durationSec = 200,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/bounded.mp3",
+            coverUrl = "",
+            lyrics = "a".repeat(20_000),
+            releaseDateMs = null,
+            genreIds = (1..20).map { "g$it" },
+            genres = (1..20).map { "Genre $it" }
+        )
+        assertTrue(created.isSuccess)
+        val createdSong = dataSource.createdSongs.single()
+        assertTrue(createdSong.albumId.startsWith("alb_"))
+        assertTrue(createdSong.albumId.length <= 100)
+
+        val tooLongLyrics = catalogRepository.createArtistSong(
+            title = "Too Many Lyrics",
+            artistName = "Aurora Waves",
+            albumName = "Single",
+            albumId = "",
+            durationSec = 200,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/bounded.mp3",
+            coverUrl = "",
+            lyrics = "a".repeat(20_001),
+            releaseDateMs = null,
+            genreIds = emptyList(),
+            genres = emptyList()
+        )
+        assertTrue(tooLongLyrics.isFailure)
+
+        val tooManyGenres = catalogRepository.createArtistSong(
+            title = "Too Many Genres",
+            artistName = "Aurora Waves",
+            albumName = "Single",
+            albumId = "",
+            durationSec = 200,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/bounded.mp3",
+            coverUrl = "",
+            lyrics = null,
+            releaseDateMs = null,
+            genreIds = (1..21).map { "g$it" },
+            genres = (1..21).map { "Genre $it" }
+        )
+        assertTrue(tooManyGenres.isFailure)
+        assertEquals(1, dataSource.createdSongs.size)
     }
 }

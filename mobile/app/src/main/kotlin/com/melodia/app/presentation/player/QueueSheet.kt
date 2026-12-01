@@ -35,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +65,12 @@ import com.melodia.app.R
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
+import kotlinx.coroutines.delay
+
+private data class ReorderableQueueItem(
+    val instanceId: Long,
+    val song: Song
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,23 +87,86 @@ fun QueueSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val density = LocalDensity.current
     val defaultRowHeightPx = remember(density) { with(density) { 64.dp.toPx() } }
-    val rowHeights = remember { mutableStateMapOf<String, Float>() }
-    var draggedKey by remember { mutableStateOf<String?>(null) }
+    val rowHeights = remember { mutableStateMapOf<Long, Float>() }
+    var nextInstanceId by remember { mutableLongStateOf(0L) }
+    var localQueue by remember {
+        mutableStateOf(
+            queue.map { song ->
+                ReorderableQueueItem(instanceId = nextInstanceId++, song = song)
+            }
+        )
+    }
+    var draggedInstanceId by remember { mutableStateOf<Long?>(null) }
+    var initialDragIndex by remember { mutableIntStateOf(-1) }
+    var activeDragIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var pendingExpectedSongIds by remember { mutableStateOf<List<String>?>(null) }
+    var preCommitSongIds by remember { mutableStateOf<List<String>?>(null) }
 
-    val itemKeys = remember(queue) {
-        val counts = HashMap<String, Int>(queue.size)
-        queue.map { song ->
-            val count = counts.getOrDefault(song.id, 0)
-            counts[song.id] = count + 1
-            "${song.id}#$count"
+    LaunchedEffect(queue, draggedInstanceId) {
+        if (draggedInstanceId != null) return@LaunchedEffect
+        val incomingIds = queue.map { it.id }
+        val expected = pendingExpectedSongIds
+        if (expected != null) {
+            when (incomingIds) {
+                expected -> {
+                    pendingExpectedSongIds = null
+                    preCommitSongIds = null
+                    localQueue = localQueue.zip(queue).map { (item, song) ->
+                        item.copy(song = song)
+                    }
+                }
+                preCommitSongIds -> {
+                    // Wait briefly for queue state update after commit.
+                }
+                else -> {
+                    pendingExpectedSongIds = null
+                    preCommitSongIds = null
+                    localQueue = queue.map { song ->
+                        ReorderableQueueItem(instanceId = nextInstanceId++, song = song)
+                    }
+                }
+            }
+        } else if (localQueue.map { it.song.id } != incomingIds) {
+            localQueue = queue.map { song ->
+                ReorderableQueueItem(instanceId = nextInstanceId++, song = song)
+            }
+        } else if (localQueue.map { it.song } != queue) {
+            localQueue = localQueue.zip(queue).map { (item, song) ->
+                item.copy(song = song)
+            }
         }
     }
 
-    LaunchedEffect(itemKeys) {
-        if (draggedKey != null && draggedKey !in itemKeys) {
-            draggedKey = null
-            dragOffsetY = 0f
+    LaunchedEffect(pendingExpectedSongIds) {
+        if (pendingExpectedSongIds != null) {
+            delay(2000)
+            pendingExpectedSongIds = null
+            preCommitSongIds = null
+            if (draggedInstanceId == null) {
+                localQueue = queue.map { song ->
+                    ReorderableQueueItem(instanceId = nextInstanceId++, song = song)
+                }
+            }
+        }
+    }
+
+    val currentQueue by rememberUpdatedState(queue)
+
+    val moveQueueItemByInstanceId: (Long, Int) -> Unit = { instanceId, delta ->
+        val fromIndex = localQueue.indexOfFirst { it.instanceId == instanceId }
+        val toIndex = fromIndex + delta
+        if (fromIndex in localQueue.indices &&
+            toIndex in localQueue.indices &&
+            fromIndex != toIndex
+        ) {
+            val mutable = localQueue.toMutableList()
+            val moved = mutable.removeAt(fromIndex)
+            mutable.add(toIndex, moved)
+            preCommitSongIds = currentQueue.map { it.id }
+            pendingExpectedSongIds = mutable.map { it.song.id }
+            localQueue = mutable
+            onReorderQueue(fromIndex, toIndex)
         }
     }
 
@@ -234,19 +305,17 @@ fun QueueSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Queue List
-            val currentItemKeys by rememberUpdatedState(itemKeys)
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
                 itemsIndexed(
-                    items = queue,
-                    key = { index, _ -> itemKeys[index] }
-                ) { index, song ->
-                    val itemKey = itemKeys[index]
-                    val currentIndex by rememberUpdatedState(index)
-                    val isDragging = draggedKey == itemKey
+                    items = localQueue,
+                    key = { _, item -> item.instanceId }
+                ) { index, item ->
+                    val song = item.song
+                    val isDragging = draggedInstanceId == item.instanceId
                     val rowBackground = if (isDragging) {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
                     } else {
@@ -265,7 +334,7 @@ fun QueueSheet(
                             .background(rowBackground)
                             .onSizeChanged { size ->
                                 if (size.height > 0) {
-                                    rowHeights[itemKey] = size.height.toFloat()
+                                    rowHeights[item.instanceId] = size.height.toFloat()
                                 }
                             }
                             .semantics {
@@ -273,22 +342,26 @@ fun QueueSheet(
                                 if (index > 0) {
                                     actions.add(
                                         CustomAccessibilityAction("Move Up") {
-                                            onReorderQueue(index, index - 1)
+                                            moveQueueItemByInstanceId(item.instanceId, -1)
                                             true
                                         }
                                     )
                                 }
-                                if (index < queue.lastIndex) {
+                                if (index < localQueue.lastIndex) {
                                     actions.add(
                                         CustomAccessibilityAction("Move Down") {
-                                            onReorderQueue(index, index + 1)
+                                            moveQueueItemByInstanceId(item.instanceId, 1)
                                             true
                                         }
                                     )
                                 }
                                 customActions = actions
                             }
-                            .clickable { onSongClick(song) }
+                            .clickable {
+                                if (draggedInstanceId == null) {
+                                    onSongClick(song)
+                                }
+                            }
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -322,7 +395,11 @@ fun QueueSheet(
                             )
                         }
                         IconButton(
-                            onClick = { onRemoveFromQueue(index) },
+                            onClick = {
+                                if (draggedInstanceId == null) {
+                                    onRemoveFromQueue(index)
+                                }
+                            },
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
@@ -335,45 +412,100 @@ fun QueueSheet(
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .pointerInput(itemKey) {
+                                .pointerInput(item.instanceId) {
                                     detectVerticalDragGestures(
                                         onDragStart = {
-                                            draggedKey = itemKey
-                                            dragOffsetY = 0f
+                                            val startIdx = localQueue.indexOfFirst {
+                                                it.instanceId == item.instanceId
+                                            }
+                                            if (startIdx != -1) {
+                                                draggedInstanceId = item.instanceId
+                                                initialDragIndex = startIdx
+                                                activeDragIndex = startIdx
+                                                dragOffsetY = 0f
+                                            }
                                         },
                                         onVerticalDrag = { change, dragAmount ->
                                             change.consume()
-                                            if (draggedKey != itemKey) return@detectVerticalDragGestures
+                                            if (draggedInstanceId != item.instanceId) return@detectVerticalDragGestures
                                             dragOffsetY += dragAmount
-                                            val activeIdx = currentIndex
-                                            val keys = currentItemKeys
-                                            val currentRowHeight =
-                                                (rowHeights[itemKey] ?: defaultRowHeightPx).coerceAtLeast(1f)
-                                            val threshold = currentRowHeight * 0.5f
-                                            if (dragOffsetY > threshold && activeIdx < keys.lastIndex) {
-                                                val nextIdx = activeIdx + 1
-                                                val swappedHeight =
-                                                    (rowHeights[keys[nextIdx]] ?: currentRowHeight).coerceAtLeast(1f)
-                                                onReorderQueue(activeIdx, nextIdx)
-                                                dragOffsetY -= swappedHeight
-                                            } else if (dragOffsetY < -threshold && activeIdx > 0) {
-                                                val prevIdx = activeIdx - 1
-                                                val swappedHeight =
-                                                    (rowHeights[keys[prevIdx]] ?: currentRowHeight).coerceAtLeast(1f)
-                                                onReorderQueue(activeIdx, prevIdx)
-                                                dragOffsetY += swappedHeight
+                                            var workingList = localQueue
+                                            var currentIdx = activeDragIndex
+                                            var changed = false
+                                            while (currentIdx in workingList.indices) {
+                                                val currentRowHeight =
+                                                    (rowHeights[item.instanceId] ?: defaultRowHeightPx)
+                                                        .coerceAtLeast(1f)
+                                                val threshold = currentRowHeight * 0.5f
+                                                if (dragOffsetY > threshold && currentIdx < workingList.lastIndex) {
+                                                    val nextIdx = currentIdx + 1
+                                                    val swappedHeight =
+                                                        (rowHeights[workingList[nextIdx].instanceId]
+                                                            ?: currentRowHeight).coerceAtLeast(1f)
+                                                    val mutable = workingList.toMutableList()
+                                                    val moved = mutable.removeAt(currentIdx)
+                                                    mutable.add(nextIdx, moved)
+                                                    workingList = mutable
+                                                    currentIdx = nextIdx
+                                                    dragOffsetY -= swappedHeight
+                                                    changed = true
+                                                } else if (dragOffsetY < -threshold && currentIdx > 0) {
+                                                    val prevIdx = currentIdx - 1
+                                                    val swappedHeight =
+                                                        (rowHeights[workingList[prevIdx].instanceId]
+                                                            ?: currentRowHeight).coerceAtLeast(1f)
+                                                    val mutable = workingList.toMutableList()
+                                                    val moved = mutable.removeAt(currentIdx)
+                                                    mutable.add(prevIdx, moved)
+                                                    workingList = mutable
+                                                    currentIdx = prevIdx
+                                                    dragOffsetY += swappedHeight
+                                                    changed = true
+                                                } else {
+                                                    break
+                                                }
+                                            }
+                                            if (changed) {
+                                                localQueue = workingList
+                                                activeDragIndex = currentIdx
                                             }
                                         },
                                         onDragEnd = {
-                                            if (draggedKey == itemKey) {
-                                                draggedKey = null
+                                            if (draggedInstanceId == item.instanceId) {
+                                                val fromIdx = initialDragIndex
+                                                val toIdx = activeDragIndex
+                                                draggedInstanceId = null
+                                                initialDragIndex = -1
+                                                activeDragIndex = -1
                                                 dragOffsetY = 0f
+                                                val latestQueue = currentQueue
+                                                if (fromIdx in latestQueue.indices &&
+                                                    toIdx in latestQueue.indices &&
+                                                    fromIdx != toIdx &&
+                                                    latestQueue[fromIdx].id == item.song.id
+                                                ) {
+                                                    preCommitSongIds = latestQueue.map { it.id }
+                                                    pendingExpectedSongIds = localQueue.map { it.song.id }
+                                                    onReorderQueue(fromIdx, toIdx)
+                                                } else if (localQueue.map { it.song.id } != latestQueue.map { it.id }) {
+                                                    localQueue = latestQueue.map { s ->
+                                                        ReorderableQueueItem(instanceId = nextInstanceId++, song = s)
+                                                    }
+                                                }
                                             }
                                         },
                                         onDragCancel = {
-                                            if (draggedKey == itemKey) {
-                                                draggedKey = null
+                                            if (draggedInstanceId == item.instanceId) {
+                                                draggedInstanceId = null
+                                                initialDragIndex = -1
+                                                activeDragIndex = -1
                                                 dragOffsetY = 0f
+                                                val latestQueue = currentQueue
+                                                if (localQueue.map { it.song.id } != latestQueue.map { it.id }) {
+                                                    localQueue = latestQueue.map { s ->
+                                                        ReorderableQueueItem(instanceId = nextInstanceId++, song = s)
+                                                    }
+                                                }
                                             }
                                         }
                                     )

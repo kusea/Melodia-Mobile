@@ -239,4 +239,129 @@ class AdminValidatorTest {
             )
         )
     }
+
+    @Test
+    fun validateSongInput_enforcesFirestoreUpperBoundsForLyricsGenresAlbumAndAlbumId() {
+        val validAudio = "https://res.cloudinary.com/demo/video/upload/midnight.mp3"
+        val exact20kLyrics = "a".repeat(20_000)
+        val over20kLyrics = "a".repeat(20_001)
+        val exact20Genres = (1..20).map { "g$it" }
+        val over20Genres = (1..21).map { "g$it" }
+        val exact200Album = "A".repeat(200)
+        val over200Album = "A".repeat(201)
+        val exact100AlbumId = "alb_${"a".repeat(96)}"
+        val over100AlbumId = "alb_${"a".repeat(97)}"
+
+        assertNull(
+            ArtistStudioValidator.validateSongInput(
+                title = "Midnight City",
+                artist = "Aurora Waves",
+                durationSec = 210,
+                audioUrl = validAudio,
+                coverUrl = "",
+                album = exact200Album,
+                albumId = exact100AlbumId,
+                lyrics = exact20kLyrics,
+                genreIds = exact20Genres,
+                genres = exact20Genres
+            )
+        )
+
+        assertEquals(
+            "Lyrics must be 20000 characters or fewer",
+            ArtistStudioValidator.validateSongInput(
+                title = "Midnight City",
+                artist = "Aurora Waves",
+                durationSec = 210,
+                audioUrl = validAudio,
+                coverUrl = "",
+                lyrics = over20kLyrics
+            )
+        )
+
+        assertEquals(
+            "Select 20 genres or fewer",
+            ArtistStudioValidator.validateSongInput(
+                title = "Midnight City",
+                artist = "Aurora Waves",
+                durationSec = 210,
+                audioUrl = validAudio,
+                coverUrl = "",
+                genreIds = over20Genres,
+                genres = exact20Genres
+            )
+        )
+
+        assertEquals(
+            "Select 20 genres or fewer",
+            ArtistStudioValidator.validateSongInput(
+                title = "Midnight City",
+                artist = "Aurora Waves",
+                durationSec = 210,
+                audioUrl = validAudio,
+                coverUrl = "",
+                genreIds = exact20Genres,
+                genres = over20Genres
+            )
+        )
+
+        assertEquals(
+            "Album name must be 200 characters or fewer",
+            ArtistStudioValidator.validateSongInput(
+                title = "Midnight City",
+                artist = "Aurora Waves",
+                durationSec = 210,
+                audioUrl = validAudio,
+                coverUrl = "",
+                album = over200Album
+            )
+        )
+
+        assertEquals(
+            "Album ID must be 100 characters or fewer",
+            ArtistStudioValidator.validateSongInput(
+                title = "Midnight City",
+                artist = "Aurora Waves",
+                durationSec = 210,
+                audioUrl = validAudio,
+                coverUrl = "",
+                album = "Custom Album",
+                albumId = over100AlbumId
+            )
+        )
+    }
+
+    @Test
+    fun buildAlbumId_boundsLongCustomAlbumNamesTo100CharsAndPreservesUniqueness() {
+        assertEquals("alb_single", ArtistStudioValidator.buildAlbumId(""))
+        assertEquals("alb_single", ArtistStudioValidator.buildAlbumId("   Single   "))
+        assertEquals("alb_neon_odyssey", ArtistStudioValidator.buildAlbumId("Neon Odyssey"))
+
+        val exact96 = "a".repeat(96)
+        assertEquals(100, ArtistStudioValidator.buildAlbumId(exact96).length)
+
+        val name97 = "a".repeat(97)
+        val id97 = ArtistStudioValidator.buildAlbumId(name97)
+        assertTrue(id97.startsWith("alb_"))
+        assertTrue(id97.length <= 100)
+        assertEquals(id97, ArtistStudioValidator.buildAlbumId(name97))
+
+        val longA = "Custom Long Album Title ".repeat(8) + "Part 1"
+        val longB = "Custom Long Album Title ".repeat(8) + "Part 2"
+        val idA = ArtistStudioValidator.buildAlbumId(longA)
+        val idB = ArtistStudioValidator.buildAlbumId(longB)
+        assertTrue(idA.length <= 100)
+        assertTrue(idB.length <= 100)
+        assertTrue(idA != idB)
+
+        val nonAscii = "Đêm Nhạc Trữ Tình"
+        val nonAsciiId = ArtistStudioValidator.buildAlbumId(nonAscii)
+        assertTrue(nonAsciiId.startsWith("alb_"))
+        assertTrue(nonAsciiId.length <= 100)
+        val nonAsciiOnly = "夜空のメロディ"
+        val nonAsciiOnlyId = ArtistStudioValidator.buildAlbumId(nonAsciiOnly)
+        assertTrue(nonAsciiOnlyId.startsWith("alb_"))
+        assertTrue(nonAsciiOnlyId.length <= 100)
+        assertEquals(nonAsciiOnlyId, ArtistStudioValidator.buildAlbumId(nonAsciiOnly))
+    }
 }

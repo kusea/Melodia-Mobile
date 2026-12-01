@@ -345,7 +345,22 @@ class CatalogRepositoryImpl(
         val cleanArtist = artistName.trim()
         val resolvedAlbumName = albumName.trim().ifBlank { "Single" }
         val resolvedAlbumId = albumId.trim().ifBlank {
-            "alb_${resolvedAlbumName.lowercase().replace(" ", "_")}"
+            ArtistStudioValidator.buildAlbumId(resolvedAlbumName)
+        }
+        val validationError = ArtistStudioValidator.validateSongInput(
+            title = title,
+            artist = cleanArtist,
+            durationSec = durationSec,
+            audioUrl = audioUrl,
+            coverUrl = coverUrl,
+            album = resolvedAlbumName,
+            albumId = resolvedAlbumId,
+            lyrics = lyrics,
+            genreIds = genreIds,
+            genres = genres
+        )
+        if (validationError != null) {
+            throw IllegalArgumentException(validationError)
         }
         val song = Song(
             id = "",
@@ -390,7 +405,22 @@ class CatalogRepositoryImpl(
         }
         val resolvedAlbumName = albumName.trim().ifBlank { "Single" }
         val resolvedAlbumId = albumId.trim().ifBlank {
-            "alb_${resolvedAlbumName.lowercase().replace(" ", "_")}"
+            ArtistStudioValidator.buildAlbumId(resolvedAlbumName)
+        }
+        val validationError = ArtistStudioValidator.validateSongInput(
+            title = title,
+            artist = song.artist,
+            durationSec = durationSec,
+            audioUrl = audioUrl,
+            coverUrl = coverUrl,
+            album = resolvedAlbumName,
+            albumId = resolvedAlbumId,
+            lyrics = lyrics,
+            genreIds = genreIds,
+            genres = genres
+        )
+        if (validationError != null) {
+            throw IllegalArgumentException(validationError)
         }
         catalogDataSource.updateArtistSong(
             songId = song.id,
