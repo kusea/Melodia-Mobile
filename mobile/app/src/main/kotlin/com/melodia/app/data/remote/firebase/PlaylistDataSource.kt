@@ -20,6 +20,13 @@ interface PlaylistDataSource {
     fun observeUserPlaylists(uid: String): Flow<List<StoredPlaylist>>
     suspend fun createPlaylist(uid: String, playlist: StoredPlaylist): StoredPlaylist
     suspend fun renamePlaylist(uid: String, playlistId: String, newName: String)
+    suspend fun updatePlaylist(
+        uid: String,
+        playlistId: String,
+        name: String,
+        description: String,
+        isPublic: Boolean
+    )
     suspend fun deletePlaylist(uid: String, playlistId: String)
     suspend fun updatePlaylistSongs(uid: String, playlistId: String, songIds: List<String>)
 }
@@ -82,6 +89,25 @@ class FirestorePlaylistDataSource(
             .update(
                 mapOf(
                     "name" to newName,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+    }
+
+    override suspend fun updatePlaylist(
+        uid: String,
+        playlistId: String,
+        name: String,
+        description: String,
+        isPublic: Boolean
+    ) {
+        db.collection("users").document(uid)
+            .collection("playlists").document(playlistId)
+            .update(
+                mapOf(
+                    "name" to name,
+                    "description" to description,
+                    "isPublic" to isPublic,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )

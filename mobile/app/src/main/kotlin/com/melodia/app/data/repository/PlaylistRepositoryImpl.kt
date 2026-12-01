@@ -66,6 +66,10 @@ class PlaylistRepositoryImpl(
         require(cleanName.isNotEmpty() && cleanName.length <= 100) {
             "Playlist name must be between 1 and 100 characters"
         }
+        val cleanDescription = description.trim()
+        require(cleanDescription.length <= 1000) {
+            "Playlist description must be 1000 characters or less"
+        }
         val user = authRepository.getCurrentUser().firstOrNull()
         require(user != null && !user.isGuest) {
             "Sign in required to create playlists"
@@ -74,7 +78,7 @@ class PlaylistRepositoryImpl(
         val stored = StoredPlaylist(
             id = "pl_${UUID.randomUUID().toString().take(8)}",
             name = cleanName,
-            description = description.trim(),
+            description = cleanDescription,
             coverUrl = "",
             creatorName = user.displayName.ifBlank { "You" },
             isPublic = isPublic,
@@ -106,6 +110,56 @@ class PlaylistRepositoryImpl(
         }
         return runCatching {
             playlistDataSource.renamePlaylist(user.id, playlistId, cleanName)
+        }
+    }
+
+    override suspend fun updatePlaylist(
+        playlistId: String,
+        name: String,
+        description: String,
+        isPublic: Boolean
+    ): Result<Unit> {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || cleanName.length > 100) {
+            return Result.failure(IllegalArgumentException("Playlist name must be between 1 and 100 characters"))
+        }
+        val cleanDescription = description.trim()
+        if (cleanDescription.length > 1000) {
+            return Result.failure(IllegalArgumentException("Playlist description must be 1000 characters or less"))
+        }
+        val user = authRepository.getCurrentUser().firstOrNull()
+        if (user == null || user.isGuest) {
+            return Result.failure(IllegalStateException("Sign in required to update playlists"))
+        }
+        return runCatching {
+            playlistDataSource.updatePlaylist(user.id, playlistId, cleanName, cleanDescription, isPublic)
+        }
+    }
+
+    override suspend fun reorderPlaylistSongs(
+        playlistId: String,
+        fromIndex: Int,
+        toIndex: Int
+    ): Result<Unit> {
+        val user = authRepository.getCurrentUser().firstOrNull()
+        if (user == null || user.isGuest) {
+            return Result.failure(IllegalStateException("Sign in required to reorder playlists"))
+        }
+        val target = storedPlaylistsFlow.first().find { it.id == playlistId }
+            ?: return Result.failure(NoSuchElementException("Playlist not found"))
+        if (fromIndex !in target.songIds.indices || toIndex !in target.songIds.indices) {
+            return Result.failure(
+                IndexOutOfBoundsException("Invalid reorder index: from=$fromIndex, to=$toIndex, size=${target.songIds.size}")
+            )
+        }
+        if (fromIndex == toIndex) {
+            return Result.success(Unit)
+        }
+        val mutable = target.songIds.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        return runCatching {
+            playlistDataSource.updatePlaylistSongs(user.id, playlistId, mutable)
         }
     }
 
@@ -149,6 +203,16 @@ class PlaylistRepositoryImpl(
         val target = storedPlaylistsFlow.first().find { it.id == playlistId } ?: return
         val index = target.songIds.indexOfFirst { it == songId }
         if (index == -1) return
+        val mutable = target.songIds.toMutableList()
+        mutable.removeAt(index)
+        playlistDataSource.updatePlaylistSongs(user.id, playlistId, mutable)
+    }
+
+    override suspend fun removeSongAt(playlistId: String, index: Int) {
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+        val target = storedPlaylistsFlow.first().find { it.id == playlistId } ?: return
+        if (index !in target.songIds.indices) return
         val mutable = target.songIds.toMutableList()
         mutable.removeAt(index)
         playlistDataSource.updatePlaylistSongs(user.id, playlistId, mutable)

@@ -85,6 +85,22 @@ private class FakePlaylistDataSource : PlaylistDataSource {
         }
     }
 
+    override suspend fun updatePlaylist(
+        uid: String,
+        playlistId: String,
+        name: String,
+        description: String,
+        isPublic: Boolean
+    ) {
+        storedFlow.value = storedFlow.value.map {
+            if (it.id == playlistId) {
+                it.copy(name = name, description = description, isPublic = isPublic)
+            } else {
+                it
+            }
+        }
+    }
+
     override suspend fun deletePlaylist(uid: String, playlistId: String) {
         storedFlow.value = storedFlow.value.filterNot { it.id == playlistId }
     }
@@ -191,5 +207,65 @@ class PlaylistRepositoryTest {
         )
         val outcome = playlistRepository.addSongToPlaylist("pl_full", "s_501", allowDuplicate = false)
         assertEquals(AddSongOutcome.PLAYLIST_FULL, outcome)
+    }
+
+    @Test
+    fun updatePlaylist_updatesNameDescriptionAndVisibility_andRejectsBlankName() = runTest {
+        val result = playlistRepository.updatePlaylist(
+            playlistId = "pl_01",
+            name = "  Midnight Synth  ",
+            description = "  Darkwave & chill  ",
+            isPublic = false
+        )
+        assertTrue(result.isSuccess)
+        val updated = playlistRepository.getPlaylistById("pl_01").first()
+        assertEquals("Midnight Synth", updated?.name)
+        assertEquals("Darkwave & chill", updated?.description)
+        assertEquals(false, updated?.isPublic)
+
+        val blankResult = playlistRepository.updatePlaylist("pl_01", "   ", "Desc", true)
+        assertTrue(blankResult.isFailure)
+
+        val overNameResult = playlistRepository.updatePlaylist("pl_01", "a".repeat(101), "Desc", true)
+        assertTrue(overNameResult.isFailure)
+
+        val overDescResult = playlistRepository.updatePlaylist("pl_01", "Valid", "d".repeat(1001), true)
+        assertTrue(overDescResult.isFailure)
+    }
+
+    @Test
+    fun reorderPlaylistSongs_movesSongPositionAndPreservesDuplicates() = runTest {
+        dataSource.storedFlow.value = listOf(
+            StoredPlaylist("pl_01", "Synthwave Dreams", "Retro mix", "", "Linh", true, listOf("s_01", "s_07", "s_01"))
+        )
+
+        val result = playlistRepository.reorderPlaylistSongs("pl_01", fromIndex = 2, toIndex = 0)
+        assertTrue(result.isSuccess)
+        assertEquals(listOf("s_01", "s_01", "s_07"), dataSource.storedFlow.value.first().songIds)
+
+        val resolved = playlistRepository.getPlaylistById("pl_01").first()
+        assertEquals(listOf("s_01", "s_01", "s_07"), resolved?.songs?.map { it.id })
+
+        val badFrom = playlistRepository.reorderPlaylistSongs("pl_01", fromIndex = -1, toIndex = 0)
+        assertTrue(badFrom.isFailure)
+        val badTo = playlistRepository.reorderPlaylistSongs("pl_01", fromIndex = 0, toIndex = 5)
+        assertTrue(badTo.isFailure)
+        assertEquals(listOf("s_01", "s_01", "s_07"), dataSource.storedFlow.value.first().songIds)
+    }
+
+    @Test
+    fun removeSongFromPlaylist_byIndexOrId_preservesOtherDuplicateEntry() = runTest {
+        dataSource.storedFlow.value = listOf(
+            StoredPlaylist("pl_01", "Synthwave Dreams", "Retro mix", "", "Linh", true, listOf("s_01", "s_07", "s_01"))
+        )
+
+        playlistRepository.removeSongFromPlaylist("pl_01", "s_01")
+        assertEquals(listOf("s_07", "s_01"), dataSource.storedFlow.value.first().songIds)
+
+        dataSource.storedFlow.value = listOf(
+            StoredPlaylist("pl_01", "Synthwave Dreams", "Retro mix", "", "Linh", true, listOf("s_01", "s_07", "s_01"))
+        )
+        playlistRepository.removeSongAt("pl_01", 2)
+        assertEquals(listOf("s_01", "s_07"), dataSource.storedFlow.value.first().songIds)
     }
 }

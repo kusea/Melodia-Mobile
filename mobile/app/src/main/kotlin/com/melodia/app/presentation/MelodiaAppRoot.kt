@@ -16,11 +16,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
@@ -35,10 +40,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -220,6 +229,27 @@ fun MelodiaAppRoot(container: AppContainer) {
     val playWithOfflineGuard: (Song, List<Song>) -> Unit = { song, queue ->
         runIfPlayable(song) {
             container.playerRepository.playSong(song, queue)
+        }
+    }
+
+    val addSongToPlaylistWithFeedback: (String, String, String) -> Unit = { playlistId, playlistName, songId ->
+        scope.launch {
+            runCatching { container.playlistRepository.addSongToPlaylist(playlistId, songId) }
+                .onSuccess { outcome ->
+                    when (outcome) {
+                        AddSongOutcome.ADDED ->
+                            snackbarHostState.showSnackbar("Added to \"$playlistName\"")
+                        AddSongOutcome.DUPLICATE_EXISTS ->
+                            duplicateConfirmTarget = playlistId to songId
+                        AddSongOutcome.PLAYLIST_FULL ->
+                            snackbarHostState.showSnackbar("Playlist is full (500 tracks max)")
+                        AddSongOutcome.GUEST_BLOCKED ->
+                            snackbarHostState.showSnackbar("Sign in to edit playlists")
+                        AddSongOutcome.PLAYLIST_NOT_FOUND ->
+                            snackbarHostState.showSnackbar("Playlist no longer exists")
+                    }
+                }
+                .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not add song") }
         }
     }
 
@@ -496,6 +526,13 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     .onFailure { snackbarHostState.showSnackbar(it.message ?: "Rename failed") }
                             }
                         },
+                        onUpdatePlaylist = { id, name, desc, isPublic ->
+                            scope.launch {
+                                container.playlistRepository.updatePlaylist(id, name, desc, isPublic)
+                                    .onSuccess { snackbarHostState.showSnackbar("Updated playlist") }
+                                    .onFailure { snackbarHostState.showSnackbar(it.message ?: "Update failed") }
+                            }
+                        },
                         onDeletePlaylist = { id ->
                             scope.launch {
                                 container.playlistRepository.deletePlaylist(id)
@@ -608,6 +645,15 @@ fun MelodiaAppRoot(container: AppContainer) {
                             }
                         },
                         isUserPlaylist = userOwned != null,
+                        onUpdatePlaylist = if (userOwned != null) {
+                            { name, desc, isPublic ->
+                                scope.launch {
+                                    container.playlistRepository.updatePlaylist(userOwned.id, name, desc, isPublic)
+                                        .onSuccess { snackbarHostState.showSnackbar("Updated playlist") }
+                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: "Update failed") }
+                                }
+                            }
+                        } else null,
                         onDeletePlaylist = if (userOwned != null) {
                             {
                                 backStack.pop()
@@ -626,7 +672,35 @@ fun MelodiaAppRoot(container: AppContainer) {
                                         .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not remove song") }
                                 }
                             }
-                        } else null
+                        } else null,
+                        onRemoveSongAt = if (userOwned != null) {
+                            { index ->
+                                val removedTitle = userOwned.songs.getOrNull(index)?.title
+                                scope.launch {
+                                    runCatching { container.playlistRepository.removeSongAt(userOwned.id, index) }
+                                        .onSuccess {
+                                            snackbarHostState.showSnackbar(
+                                                if (removedTitle != null) "Removed \"$removedTitle\"" else "Removed song"
+                                            )
+                                        }
+                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not remove song") }
+                                }
+                            }
+                        } else null,
+                        onReorderSongs = if (userOwned != null) {
+                            { fromIndex, toIndex ->
+                                scope.launch {
+                                    container.playlistRepository.reorderPlaylistSongs(userOwned.id, fromIndex, toIndex)
+                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not reorder songs") }
+                                }
+                            }
+                        } else null,
+                        onAddSongToPlaylist = if (userOwned != null) {
+                            { songId ->
+                                addSongToPlaylistWithFeedback(userOwned.id, userOwned.name, songId)
+                            }
+                        } else null,
+                        availableCatalogSongs = allSongs
                     )
                 }
 
@@ -944,57 +1018,118 @@ fun MelodiaAppRoot(container: AppContainer) {
     }
 
     playlistPickerSongId?.let { targetSongId ->
+        var showInlineCreate by remember(targetSongId) { mutableStateOf(userPlaylists.isEmpty()) }
+        var newPlaylistName by remember(targetSongId) { mutableStateOf("") }
+        var newPlaylistIsPublic by remember(targetSongId) { mutableStateOf(true) }
+        val isValidNewName = newPlaylistName.trim().length in 1..100
+
         AlertDialog(
             onDismissRequest = { playlistPickerSongId = null },
             title = { Text("Add to Playlist") },
             text = {
-                if (userPlaylists.isEmpty()) {
-                    Text("You have no playlists yet. Create one in Library first.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        userPlaylists.forEach { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        playlistPickerSongId = null
-                                        scope.launch {
-                                            runCatching { container.playlistRepository.addSongToPlaylist(pl.id, targetSongId) }
-                                                .onSuccess { outcome ->
-                                                    when (outcome) {
-                                                        AddSongOutcome.ADDED ->
-                                                            snackbarHostState.showSnackbar("Added to \"${pl.name}\"")
-                                                        AddSongOutcome.DUPLICATE_EXISTS ->
-                                                            duplicateConfirmTarget = pl.id to targetSongId
-                                                        AddSongOutcome.PLAYLIST_FULL ->
-                                                            snackbarHostState.showSnackbar("Playlist is full (500 tracks max)")
-                                                        AddSongOutcome.GUEST_BLOCKED ->
-                                                            snackbarHostState.showSnackbar("Sign in to edit playlists")
-                                                        AddSongOutcome.PLAYLIST_NOT_FOUND ->
-                                                            snackbarHostState.showSnackbar("Playlist no longer exists")
-                                                    }
-                                                }
-                                                .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not add song") }
-                                        }
-                                    }
-                                    .padding(vertical = 8.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showInlineCreate) {
+                        if (userPlaylists.isEmpty()) {
+                            Text(
+                                text = "You have no playlists yet. Create one below to add this song:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            TextButton(
+                                onClick = { showInlineCreate = false },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("${pl.name} (${pl.songCount} tracks)")
+                                Text("← Choose existing playlist", color = NeonViolet)
                             }
+                        }
+                        OutlinedTextField(
+                            value = newPlaylistName,
+                            onValueChange = { if (it.length <= 100) newPlaylistName = it },
+                            label = { Text(stringResource(R.string.playlist_name)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Public Playlist",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Switch(
+                                checked = newPlaylistIsPublic,
+                                onCheckedChange = { newPlaylistIsPublic = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = NeonViolet
+                                )
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 240.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            userPlaylists.forEach { pl ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable {
+                                            playlistPickerSongId = null
+                                            addSongToPlaylistWithFeedback(pl.id, pl.name, targetSongId)
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${pl.name} (${pl.songCount} tracks)")
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = { showInlineCreate = true },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text("+ Create New Playlist", color = NeonViolet)
                         }
                     }
                 }
             },
             confirmButton = {
-                if (userPlaylists.isEmpty()) {
+                if (showInlineCreate) {
                     Button(
                         onClick = {
+                            val cleanName = newPlaylistName.trim()
+                            val isPublic = newPlaylistIsPublic
                             playlistPickerSongId = null
-                            backStack.switchRoot(Screen.Library)
+                            scope.launch {
+                                runCatching {
+                                    val created = container.playlistRepository.createPlaylist(cleanName, "", isPublic)
+                                    val outcome = container.playlistRepository.addSongToPlaylist(created.id, targetSongId)
+                                    created to outcome
+                                }.onSuccess { (created, outcome) ->
+                                    val msg = when (outcome) {
+                                        AddSongOutcome.ADDED -> "Created \"${created.name}\" and added song"
+                                        AddSongOutcome.PLAYLIST_FULL -> "Created \"${created.name}\" (playlist full)"
+                                        else -> "Created \"${created.name}\""
+                                    }
+                                    snackbarHostState.showSnackbar(msg)
+                                }.onFailure {
+                                    snackbarHostState.showSnackbar(it.message ?: "Could not create playlist")
+                                }
+                            }
                         },
+                        enabled = isValidNewName,
                         colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
                     ) {
-                        Text("Go to Library")
+                        Text("Create & Add")
                     }
                 }
             },

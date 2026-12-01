@@ -55,6 +55,17 @@ interface PlaylistRepository {
     fun getPlaylistById(id: String): Flow<Playlist?>
     suspend fun createPlaylist(name: String, description: String, isPublic: Boolean): Playlist
     suspend fun renamePlaylist(playlistId: String, newName: String): Result<Unit>
+    suspend fun updatePlaylist(
+        playlistId: String,
+        name: String,
+        description: String,
+        isPublic: Boolean
+    ): Result<Unit>
+    suspend fun reorderPlaylistSongs(
+        playlistId: String,
+        fromIndex: Int,
+        toIndex: Int
+    ): Result<Unit>
     suspend fun deletePlaylist(playlistId: String): Result<Unit>
     suspend fun addSongToPlaylist(
         playlistId: String,
@@ -62,4 +73,5 @@ interface PlaylistRepository {
         allowDuplicate: Boolean = false
     ): AddSongOutcome
     suspend fun removeSongFromPlaylist(playlistId: String, songId: String)
+    suspend fun removeSongAt(playlistId: String, index: Int) {}
 }

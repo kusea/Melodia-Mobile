@@ -2,51 +2,81 @@ package com.melodia.app.presentation.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.SongItemRow
-import com.melodia.app.presentation.theme.DarkBackground
-import com.melodia.app.presentation.theme.DarkSurfaceElevated
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
 
@@ -60,8 +90,13 @@ fun PlaylistDetailScreen(
     onShuffleAll: () -> Unit,
     onDownloadAll: () -> Unit = {},
     isUserPlaylist: Boolean = false,
+    onUpdatePlaylist: ((String, String, Boolean) -> Unit)? = null,
     onDeletePlaylist: (() -> Unit)? = null,
     onRemoveSong: ((Song) -> Unit)? = null,
+    onRemoveSongAt: ((Int) -> Unit)? = null,
+    onReorderSongs: ((Int, Int) -> Unit)? = null,
+    onAddSongToPlaylist: ((String) -> Unit)? = null,
+    availableCatalogSongs: List<Song> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     if (playlist == null) {
@@ -74,7 +109,10 @@ fun PlaylistDetailScreen(
                     .fillMaxSize()
                     .padding(20.dp)
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
@@ -92,10 +130,44 @@ fun PlaylistDetailScreen(
         return
     }
 
+    var showEditDialog by remember(playlist.id) { mutableStateOf(false) }
+    var showDeleteConfirm by remember(playlist.id) { mutableStateOf(false) }
+    var isEditingOrder by remember(playlist.id) { mutableStateOf(false) }
+    var showAddSongsDialog by remember(playlist.id) { mutableStateOf(false) }
+
+    val density = LocalDensity.current
+    val defaultRowHeightPx = remember(density) { with(density) { 64.dp.toPx() } }
+    val rowHeights = remember { mutableStateMapOf<String, Float>() }
+    var draggedKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val itemKeys = remember(playlist.songs) {
+        val counts = HashMap<String, Int>(playlist.songs.size)
+        playlist.songs.map { song ->
+            val count = counts.getOrDefault(song.id, 0)
+            counts[song.id] = count + 1
+            "${song.id}#$count"
+        }
+    }
+
+    LaunchedEffect(playlist.songs.size) {
+        if (playlist.songs.size <= 1) {
+            isEditingOrder = false
+        }
+    }
+
+    LaunchedEffect(itemKeys) {
+        if (draggedKey != null && draggedKey !in itemKeys) {
+            draggedKey = null
+            dragOffsetY = 0f
+        }
+    }
+
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
+        val currentItemKeys by rememberUpdatedState(itemKeys)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -130,7 +202,7 @@ fun PlaylistDetailScreen(
                         onClick = onBack,
                         modifier = Modifier
                             .padding(16.dp)
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.5f))
                             .align(Alignment.TopStart)
@@ -170,12 +242,14 @@ fun PlaylistDetailScreen(
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = playlist.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (playlist.description.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = playlist.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(modifier = Modifier.height(20.dp))
 
                     // Action Controls
@@ -185,7 +259,10 @@ fun PlaylistDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onShuffleAll) {
+                            IconButton(
+                                onClick = onShuffleAll,
+                                modifier = Modifier.size(48.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Shuffle,
                                     contentDescription = "Shuffle",
@@ -193,7 +270,10 @@ fun PlaylistDetailScreen(
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
-                            IconButton(onClick = onDownloadAll) {
+                            IconButton(
+                                onClick = onDownloadAll,
+                                modifier = Modifier.size(48.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Download,
                                     contentDescription = "Download All",
@@ -201,8 +281,24 @@ fun PlaylistDetailScreen(
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
+                            if (isUserPlaylist && onUpdatePlaylist != null) {
+                                IconButton(
+                                    onClick = { showEditDialog = true },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit playlist",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
                             if (isUserPlaylist && onDeletePlaylist != null) {
-                                IconButton(onClick = onDeletePlaylist) {
+                                IconButton(
+                                    onClick = { showDeleteConfirm = true },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
                                         contentDescription = "Delete Playlist",
@@ -235,42 +331,469 @@ fun PlaylistDetailScreen(
 
             // Songs Header
             item {
-                Text(
-                    text = "TRACKS (${playlist.songs.size})",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "TRACKS (${playlist.songs.size})",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isUserPlaylist && onAddSongToPlaylist != null && playlist.songs.isNotEmpty()) {
+                            TextButton(
+                                onClick = { showAddSongsDialog = true },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = NeonViolet
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add Songs", color = NeonViolet, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (isUserPlaylist && onReorderSongs != null && playlist.songs.size > 1) {
+                            TextButton(
+                                onClick = { isEditingOrder = !isEditingOrder },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text(
+                                    text = if (isEditingOrder) "Done" else "Edit Order",
+                                    color = NeonViolet,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            // Songs List
-            itemsIndexed(playlist.songs) { index, song ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        SongItemRow(
-                            song = song,
-                            indexNumber = index + 1,
-                            onSongClick = { onSongClick(song) },
-                            onMoreClick = { onSongMoreClick(song) }
+            // Empty State or Songs List
+            if (playlist.songs.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(48.dp)
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "This playlist is empty",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (isUserPlaylist) {
+                                "Add tracks from the catalog to start listening."
+                            } else {
+                                "No tracks in this playlist yet."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        if (isUserPlaylist && onAddSongToPlaylist != null) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(
+                                onClick = { showAddSongsDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add Songs")
+                            }
+                        }
                     }
-                    if (isUserPlaylist && onRemoveSong != null) {
-                        IconButton(onClick = { onRemoveSong(song) }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Remove from playlist",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            } else {
+                itemsIndexed(
+                    items = playlist.songs,
+                    key = { index, _ -> itemKeys[index] }
+                ) { index, song ->
+                    val itemKey = itemKeys[index]
+                    val currentIndex by rememberUpdatedState(index)
+                    val isDragging = isEditingOrder && draggedKey == itemKey
+                    val rowBackground = if (isDragging) {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                    } else {
+                        Color.Transparent
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                shadowElevation = if (isDragging) 8f else 0f
+                            }
+                            .background(rowBackground)
+                            .onSizeChanged { size ->
+                                if (size.height > 0) {
+                                    rowHeights[itemKey] = size.height.toFloat()
+                                }
+                            }
+                            .then(
+                                if (isEditingOrder && isUserPlaylist && onReorderSongs != null) {
+                                    Modifier.semantics {
+                                        val actions = mutableListOf<CustomAccessibilityAction>()
+                                        if (index > 0) {
+                                            actions.add(
+                                                CustomAccessibilityAction("Move Up") {
+                                                    onReorderSongs(index, index - 1)
+                                                    true
+                                                }
+                                            )
+                                        }
+                                        if (index < playlist.songs.lastIndex) {
+                                            actions.add(
+                                                CustomAccessibilityAction("Move Down") {
+                                                    onReorderSongs(index, index + 1)
+                                                    true
+                                                }
+                                            )
+                                        }
+                                        customActions = actions
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isEditingOrder && isUserPlaylist && onReorderSongs != null) {
+                            ReorderablePlaylistTrackRow(
+                                song = song,
+                                index = index,
+                                totalCount = playlist.songs.size,
+                                onMoveUp = { onReorderSongs(index, index - 1) },
+                                onMoveDown = { onReorderSongs(index, index + 1) },
+                                dragModifier = Modifier
+                                    .size(48.dp)
+                                    .pointerInput(itemKey) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = {
+                                                draggedKey = itemKey
+                                                dragOffsetY = 0f
+                                            },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                if (draggedKey != itemKey) return@detectVerticalDragGestures
+                                                dragOffsetY += dragAmount
+                                                val activeIdx = currentIndex
+                                                val keys = currentItemKeys
+                                                val currentRowHeight =
+                                                    (rowHeights[itemKey] ?: defaultRowHeightPx).coerceAtLeast(1f)
+                                                val threshold = currentRowHeight * 0.5f
+                                                if (dragOffsetY > threshold && activeIdx < keys.lastIndex) {
+                                                    val nextIdx = activeIdx + 1
+                                                    val swappedHeight =
+                                                        (rowHeights[keys[nextIdx]] ?: currentRowHeight).coerceAtLeast(1f)
+                                                    onReorderSongs(activeIdx, nextIdx)
+                                                    dragOffsetY -= swappedHeight
+                                                } else if (dragOffsetY < -threshold && activeIdx > 0) {
+                                                    val prevIdx = activeIdx - 1
+                                                    val swappedHeight =
+                                                        (rowHeights[keys[prevIdx]] ?: currentRowHeight).coerceAtLeast(1f)
+                                                    onReorderSongs(activeIdx, prevIdx)
+                                                    dragOffsetY += swappedHeight
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                if (draggedKey == itemKey) {
+                                                    draggedKey = null
+                                                    dragOffsetY = 0f
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                if (draggedKey == itemKey) {
+                                                    draggedKey = null
+                                                    dragOffsetY = 0f
+                                                }
+                                            }
+                                        )
+                                    }
                             )
+                        } else {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SongItemRow(
+                                    song = song,
+                                    indexNumber = index + 1,
+                                    onSongClick = { onSongClick(song) },
+                                    onMoreClick = { onSongMoreClick(song) }
+                                )
+                            }
+                            if (isUserPlaylist && (onRemoveSongAt != null || onRemoveSong != null)) {
+                                IconButton(
+                                    onClick = { onRemoveSongAt?.invoke(index) ?: onRemoveSong?.invoke(song) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remove ${song.title} from playlist",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    if (showEditDialog && onUpdatePlaylist != null) {
+        PlaylistDetailsDialog(
+            title = "Edit Playlist",
+            initialName = playlist.name,
+            initialDescription = playlist.description,
+            initialIsPublic = playlist.isPublic,
+            onDismiss = { showEditDialog = false },
+            onConfirm = { name, desc, isPublic ->
+                onUpdatePlaylist(name, desc, isPublic)
+                showEditDialog = false
+            }
+        )
+    }
+
+    if (showDeleteConfirm && onDeletePlaylist != null) {
+        DeletePlaylistConfirmDialog(
+            playlistName = playlist.name,
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeletePlaylist()
+            }
+        )
+    }
+
+    if (showAddSongsDialog && onAddSongToPlaylist != null) {
+        CatalogSongPickerDialog(
+            catalogSongs = availableCatalogSongs,
+            existingSongIds = playlist.songs.map { it.id }.toSet(),
+            onAddSong = onAddSongToPlaylist,
+            onDismiss = { showAddSongsDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ReorderablePlaylistTrackRow(
+    song: Song,
+    index: Int,
+    totalCount: Int,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    dragModifier: Modifier
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${index + 1}",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(28.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${song.artist} • ${song.durationFormatted}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = onMoveUp,
+            enabled = index > 0,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowUp,
+                contentDescription = "Move ${song.title} up",
+                tint = if (index > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = index < totalCount - 1,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = "Move ${song.title} down",
+                tint = if (index < totalCount - 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+            )
+        }
+        Box(
+            modifier = dragModifier,
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.DragHandle,
+                contentDescription = "Reorder ${song.title}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun CatalogSongPickerDialog(
+    catalogSongs: List<Song>,
+    existingSongIds: Set<String>,
+    onAddSong: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredSongs = remember(catalogSongs, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) catalogSongs
+        else catalogSongs.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.artist.contains(q, ignoreCase = true) ||
+                it.album.contains(q, ignoreCase = true)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Add Songs",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search catalog") },
+                    singleLine = true,
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search"
+                                )
+                            }
+                        }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                if (filteredSongs.isEmpty()) {
+                    Text(
+                        text = if (catalogSongs.isEmpty()) "No catalog songs available." else "No matching songs found.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 16.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                    ) {
+                        items(filteredSongs, key = { it.id }) { song ->
+                            val isAlreadyAdded = song.id in existingSongIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable { onAddSong(song.id) }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(
+                                    model = song.coverUrl,
+                                    contentDescription = song.title,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(6.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = song.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${song.artist} • ${song.durationFormatted}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isAlreadyAdded) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Already in playlist",
+                                        tint = NeonViolet,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Add ${song.title}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        }
+    )
 }

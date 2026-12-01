@@ -43,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -88,11 +90,13 @@ fun LibraryScreen(
     onSongMoreClick: (Song) -> Unit = {},
     onCreatePlaylist: (String, String, Boolean) -> Unit,
     onRenamePlaylist: (String, String) -> Unit = { _, _ -> },
+    onUpdatePlaylist: (String, String, String, Boolean) -> Unit = { _, _, _, _ -> },
     onDeletePlaylist: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Playlist?>(null) }
+    var editTarget by remember { mutableStateOf<Playlist?>(null) }
     var deleteTarget by remember { mutableStateOf<Playlist?>(null) }
     var selectedFilter by remember { mutableStateOf("All") }
     val filters = listOf("All", "Playlists", "Artists", "Albums", "Downloaded")
@@ -137,8 +141,8 @@ fun LibraryScreen(
                 IconButton(
                     onClick = { showCreateDialog = true },
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(24.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Icon(
@@ -338,20 +342,27 @@ fun LibraryScreen(
                                 onDismissRequest = { menuExpanded = false }
                             ) {
                                 DropdownMenuItem(
+                                    text = { Text("Edit details") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        editTarget = playlist
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Rename") },
                                     onClick = {
                                         menuExpanded = false
                                         renameTarget = playlist
                                     }
                                 )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            deleteTarget = playlist
-                                        }
-                                    )
-                                }
+                                DropdownMenuItem(
+                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        deleteTarget = playlist
+                                    }
+                                )
+                            }
                             }
                         }
                     }
@@ -545,55 +556,26 @@ fun LibraryScreen(
 
     // Create Playlist Dialog (Figma Page 26)
     if (showCreateDialog) {
-        var playlistName by remember { mutableStateOf("") }
-        var playlistDesc by remember { mutableStateOf("") }
-        var isPublic by remember { mutableStateOf(true) }
-        val isValidName = playlistName.trim().length in 1..100
+        PlaylistDetailsDialog(
+            title = stringResource(R.string.create_playlist),
+            onDismiss = { showCreateDialog = false },
+            onConfirm = { name, desc, isPublic ->
+                onCreatePlaylist(name, desc, isPublic)
+                showCreateDialog = false
+            }
+        )
+    }
 
-        AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
-            title = {
-                Text(
-                    text = stringResource(R.string.create_playlist),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = playlistName,
-                        onValueChange = { if (it.length <= 100) playlistName = it },
-                        label = { Text(stringResource(R.string.playlist_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = playlistDesc,
-                        onValueChange = { playlistDesc = it },
-                        label = { Text(stringResource(R.string.playlist_description)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (isValidName) {
-                            onCreatePlaylist(playlistName.trim(), playlistDesc.trim(), isPublic)
-                            showCreateDialog = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
-                    enabled = isValidName
-                ) {
-                    Text(stringResource(R.string.save))
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showCreateDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+    editTarget?.let { target ->
+        PlaylistDetailsDialog(
+            title = "Edit Playlist",
+            initialName = target.name,
+            initialDescription = target.description,
+            initialIsPublic = target.isPublic,
+            onDismiss = { editTarget = null },
+            onConfirm = { name, desc, isPublic ->
+                onUpdatePlaylist(target.id, name, desc, isPublic)
+                editTarget = null
             }
         )
     }
@@ -634,26 +616,127 @@ fun LibraryScreen(
     }
 
     deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete Playlist", fontWeight = FontWeight.Bold) },
-            text = { Text("Delete \"${target.name}\"? This cannot be undone.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeletePlaylist(target.id)
-                        deleteTarget = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { deleteTarget = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
+        DeletePlaylistConfirmDialog(
+            playlistName = target.name,
+            onDismiss = { deleteTarget = null },
+            onConfirm = {
+                onDeletePlaylist(target.id)
+                deleteTarget = null
             }
         )
     }
+}
+
+@Composable
+internal fun PlaylistDetailsDialog(
+    title: String,
+    initialName: String = "",
+    initialDescription: String = "",
+    initialIsPublic: Boolean = true,
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, description: String, isPublic: Boolean) -> Unit
+) {
+    var playlistName by remember(initialName) { mutableStateOf(initialName) }
+    var playlistDesc by remember(initialDescription) { mutableStateOf(initialDescription) }
+    var isPublic by remember(initialIsPublic) { mutableStateOf(initialIsPublic) }
+    val isValidName = playlistName.trim().length in 1..100
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = playlistName,
+                    onValueChange = { if (it.length <= 100) playlistName = it },
+                    label = { Text(stringResource(R.string.playlist_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = playlistDesc,
+                    onValueChange = { if (it.length <= 1000) playlistDesc = it },
+                    label = { Text(stringResource(R.string.playlist_description)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Public Playlist",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isPublic) "Visible on your profile" else "Private to you",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isPublic,
+                        onCheckedChange = { isPublic = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NeonViolet
+                        )
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isValidName) {
+                        onConfirm(playlistName.trim(), playlistDesc.trim(), isPublic)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
+                enabled = isValidName
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+@Composable
+internal fun DeletePlaylistConfirmDialog(
+    playlistName: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete Playlist", fontWeight = FontWeight.Bold) },
+        text = { Text("Delete \"$playlistName\"? This cannot be undone.") },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Delete")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
 }
