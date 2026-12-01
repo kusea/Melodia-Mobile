@@ -124,4 +124,61 @@
     <string name="email_address">Địa chỉ email</string>
     <string name="password">Mật khẩu</string>
     <string name="guest_mode_alert">Chế độ khách: Bài hát đã tự động dừng sau 30 giây nghe thử. Vui lòng đăng nhập để nghe trọn vẹn.</string>
+
+    <!-- Settings Role & Web Admin Separation -->
+    <string name="open_artist_studio">Mở Artist Studio</string>
+    <string name="admin_web_panel_title">Quản lý Danh mục &amp; Người dùng Admin</string>
+    <string name="admin_web_panel_desc">Việc quản lý toàn bộ danh mục bài hát, thể loại, danh sách phát và người dùng được thực hiện trên Melodia Web Admin (admin/).</string>
+
+    <!-- Artist Studio -->
+    <string name="artist_studio_title">Artist Studio</string>
+    <string name="artist_studio_access_denied">Artist Studio chỉ dành cho tài khoản Nghệ sĩ đã xác minh. Việc quản lý danh mục toàn hệ thống được thực hiện trên Melodia Web Admin (admin/).</string>
+    <string name="artist_studio_missing_artist_id">Tài khoản Nghệ sĩ của bạn chưa được liên kết artistId. Vui lòng liên hệ Admin để liên kết hồ sơ nghệ sĩ.</string>
+    <string name="artist_studio_tab_songs">Bài hát</string>
+    <string name="artist_studio_tab_albums">Album</string>
+    <string name="artist_studio_tab_profile">Hồ sơ</string>
+    <string name="artist_studio_publish_song">Đăng bài hát mới</string>
+    <string name="artist_studio_edit_song">Chỉnh sửa bài hát</string>
+    <string name="artist_studio_cancel_edit">Hủy sửa</string>
+    <string name="artist_studio_song_title">Tên bài hát</string>
+    <string name="artist_studio_linked_artist">Nghệ sĩ liên kết (Cố định)</string>
+    <string name="artist_studio_album_name">Tên album</string>
+    <string name="artist_studio_pick_album">Chọn album</string>
+    <string name="artist_studio_duration_sec">Thời lượng (giây)</string>
+    <string name="artist_studio_release_date">Ngày phát hành (YYYY-MM-DD hoặc YYYY-MM-DD HH:mm, tùy chọn)</string>
+    <string name="artist_studio_audio_url">URL âm thanh (http:// hoặc https://)</string>
+    <string name="artist_studio_cover_url">URL ảnh bìa (tùy chọn)</string>
+    <string name="artist_studio_lyrics">Lời bài hát LRC đồng bộ (tùy chọn)</string>
+    <string name="artist_studio_genres_label">Thể loại (tùy chọn)</string>
+    <string name="artist_studio_no_genres">Chưa chọn thể loại</string>
+    <string name="artist_studio_choose_genres">Chọn thể loại</string>
+    <string name="artist_studio_publish_btn">Đăng bài hát</string>
+    <string name="artist_studio_save_changes_btn">Lưu thay đổi</string>
+    <string name="artist_studio_my_songs">Bài hát của tôi (%1$d)</string>
+    <string name="artist_studio_admin_managed_badge">Admin quản lý (Chỉ đọc)</string>
+    <string name="artist_studio_edit_action">Sửa</string>
+    <string name="artist_studio_delete_action">Xóa</string>
+    <string name="artist_studio_delete_song_title">Xóa bài hát</string>
+    <string name="artist_studio_delete_song_confirm">Xóa \"%1$s\"? Thao tác này không thể hoàn tác.</string>
+    <string name="artist_studio_create_album">Tạo album mới</string>
+    <string name="artist_studio_edit_album">Chỉnh sửa album</string>
+    <string name="artist_studio_album_title">Tên album</string>
+    <string name="artist_studio_release_year">Năm phát hành (1900–2100)</string>
+    <string name="artist_studio_record_label">Hãng thu âm</string>
+    <string name="artist_studio_save_album_btn">Lưu album</string>
+    <string name="artist_studio_my_albums">Album của tôi (%1$d)</string>
+    <string name="artist_studio_album_meta">%1$d • %2$s • %3$d bài</string>
+    <string name="artist_studio_delete_album_title">Xóa album</string>
+    <string name="artist_studio_delete_album_confirm">Xóa album \"%1$s\"? Thao tác này không thể hoàn tác.</string>
+    <string name="artist_studio_delete_album_blocked_title">Không thể xóa album</string>
+    <string name="artist_studio_delete_album_blocked_msg">Vẫn còn bài hát (bao gồm các bài do Admin quản lý) thuộc album \"%1$s\". Vui lòng chuyển các bài hát sang album khác hoặc xóa trước khi xóa album.</string>
+    <string name="artist_studio_profile_heading">Hồ sơ nghệ sĩ</string>
+    <string name="artist_studio_verified_badge">Nghệ sĩ đã xác minh</string>
+    <string name="artist_studio_unverified_badge">Nghệ sĩ</string>
+    <string name="artist_studio_artist_name">Tên nghệ sĩ</string>
+    <string name="artist_studio_bio">Tiểu sử</string>
+    <string name="artist_studio_image_url">URL ảnh đại diện (tùy chọn)</string>
+    <string name="artist_studio_save_profile_btn">Lưu hồ sơ</string>
+    <string name="artist_studio_cascade_note">Đổi tên nghệ sĩ sẽ tự động cập nhật các bài hát có thể chỉnh sửa và album của bạn.</string>
+    <string name="artist_studio_ok">Đã hiểu</string>
 </resources>

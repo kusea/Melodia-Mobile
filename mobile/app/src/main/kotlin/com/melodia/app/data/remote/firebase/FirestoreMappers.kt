@@ -82,7 +82,8 @@ object FirestoreMappers {
             genres = genres,
             artistIds = artistIds,
             artists = artists,
-            credits = credits
+            credits = credits,
+            ownerUid = (data["ownerUid"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         )
     }
 
@@ -110,7 +111,8 @@ object FirestoreMappers {
                 put("role", credit.role)
                 credit.artistId?.takeIf { it.isNotBlank() }?.let { put("artistId", it) }
             }
-        }
+        },
+        "ownerUid" to song.ownerUid
     )
 
     fun genreFromMap(id: String, data: Map<String, Any?>): Genre {

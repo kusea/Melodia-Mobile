@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -80,7 +81,7 @@ fun SettingsScreen(
     onOfflineModeChange: (Boolean) -> Unit = {},
     onTextScalingChange: (Boolean) -> Unit = {},
     onClearCache: () -> Unit = {},
-    onOpenAdmin: () -> Unit = {},
+    onOpenArtistStudio: () -> Unit = {},
     onRequestArtistRole: (String) -> Unit = {},
     onBack: () -> Unit,
     onLogout: () -> Unit,
@@ -425,18 +426,41 @@ fun SettingsScreen(
                     .padding(horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (currentUser?.role == "admin" || currentUser?.role == "artist") {
+                if (currentUser?.role == "artist") {
                     Button(
-                        onClick = onOpenAdmin,
+                        onClick = onOpenArtistStudio,
                         colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
                         shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                     ) {
                         Text(
-                            text = if (currentUser.role == "admin") "Open Admin Catalog Manager" else "Open Artist Studio",
+                            text = stringResource(R.string.open_artist_studio),
                             color = Color.Black,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                } else if (currentUser?.role == "admin") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = stringResource(R.string.admin_web_panel_title),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.admin_web_panel_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                 } else if (currentUser != null && !currentUser.isGuest && currentUser.role == "user") {

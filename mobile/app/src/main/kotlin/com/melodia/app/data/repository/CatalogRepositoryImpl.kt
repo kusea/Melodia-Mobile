@@ -13,6 +13,7 @@ import com.melodia.app.domain.model.SonicChemistryMatch
 import com.melodia.app.domain.repository.AuthRepository
 import com.melodia.app.domain.repository.CatalogRepository
 import com.melodia.app.domain.repository.CatalogSyncStatus
+import com.melodia.app.presentation.admin.ArtistStudioValidator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -165,6 +166,8 @@ class CatalogRepositoryImpl(
 
     override fun getAllSongs(): Flow<List<Song>> = songsFlow
 
+    override fun getAllAlbums(): Flow<List<Album>> = albumsFlow
+
     override fun getQuickPicks(): Flow<List<Song>> = combine(
         songsFlow,
         authRepository.getCurrentUser(),
@@ -309,6 +312,214 @@ class CatalogRepositoryImpl(
             uid = user.id,
             songId = song.id,
             artistId = song.artistId
+        )
+    }
+
+    private suspend fun requireLinkedArtist(): Pair<String, String> {
+        val user = authRepository.getCurrentUser().firstOrNull()
+            ?: throw IllegalStateException("Sign in required.")
+        if (user.isGuest || user.role != "artist") {
+            throw SecurityException("Only artist accounts can modify Artist Studio content.")
+        }
+        val artistId = user.artistId?.trim().orEmpty()
+        if (artistId.isEmpty()) {
+            throw IllegalStateException("Your Artist account does not have a linked artistId yet.")
+        }
+        return user.id to artistId
+    }
+
+    override suspend fun createArtistSong(
+        title: String,
+        artistName: String,
+        albumName: String,
+        albumId: String,
+        durationSec: Int,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String?,
+        releaseDateMs: Long?,
+        genreIds: List<String>,
+        genres: List<String>
+    ): Result<String> = runCatching {
+        val (uid, artistId) = requireLinkedArtist()
+        val cleanArtist = artistName.trim()
+        val resolvedAlbumName = albumName.trim().ifBlank { "Single" }
+        val resolvedAlbumId = albumId.trim().ifBlank {
+            "alb_${resolvedAlbumName.lowercase().replace(" ", "_")}"
+        }
+        val song = Song(
+            id = "",
+            title = title.trim(),
+            artist = cleanArtist,
+            artistId = artistId,
+            album = resolvedAlbumName,
+            albumId = resolvedAlbumId,
+            durationSec = durationSec,
+            audioUrl = audioUrl.trim(),
+            coverUrl = coverUrl.trim(),
+            isLossless = false,
+            bitrateKbps = 320,
+            lyrics = lyrics?.trim()?.ifBlank { null },
+            playCount = 0L,
+            releaseDateMs = releaseDateMs,
+            genreIds = genreIds,
+            genres = genres,
+            artistIds = listOf(artistId),
+            artists = listOf(cleanArtist),
+            ownerUid = uid
+        )
+        catalogDataSource.createArtistSong(song, uid)
+    }
+
+    override suspend fun updateArtistSong(
+        song: Song,
+        title: String,
+        albumName: String,
+        albumId: String,
+        durationSec: Int,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String?,
+        releaseDateMs: Long?,
+        genreIds: List<String>,
+        genres: List<String>
+    ): Result<Unit> = runCatching {
+        val (uid, artistId) = requireLinkedArtist()
+        if (!ArtistStudioValidator.canArtistModifySong(song, uid, artistId)) {
+            throw SecurityException("This track is admin-managed and cannot be edited.")
+        }
+        val resolvedAlbumName = albumName.trim().ifBlank { "Single" }
+        val resolvedAlbumId = albumId.trim().ifBlank {
+            "alb_${resolvedAlbumName.lowercase().replace(" ", "_")}"
+        }
+        catalogDataSource.updateArtistSong(
+            songId = song.id,
+            title = title.trim(),
+            albumName = resolvedAlbumName,
+            albumId = resolvedAlbumId,
+            durationSec = durationSec,
+            audioUrl = audioUrl.trim(),
+            coverUrl = coverUrl.trim(),
+            lyrics = lyrics,
+            releaseDateMs = releaseDateMs,
+            genreIds = genreIds,
+            genres = genres
+        )
+    }
+
+    override suspend fun deleteArtistSong(song: Song): Result<Unit> = runCatching {
+        val (uid, artistId) = requireLinkedArtist()
+        if (!ArtistStudioValidator.canArtistModifySong(song, uid, artistId)) {
+            throw SecurityException("This track is admin-managed and cannot be deleted.")
+        }
+        catalogDataSource.deleteArtistSong(song.id)
+    }
+
+    override suspend fun createArtistAlbum(
+        title: String,
+        artistName: String,
+        coverUrl: String,
+        releaseYear: Int,
+        recordLabel: String
+    ): Result<String> = runCatching {
+        val (_, artistId) = requireLinkedArtist()
+        val album = Album(
+            id = "",
+            title = title.trim(),
+            artist = artistName.trim(),
+            artistId = artistId,
+            coverUrl = coverUrl.trim(),
+            releaseYear = releaseYear,
+            trackCount = 0,
+            durationSec = 0,
+            recordLabel = recordLabel.trim()
+        )
+        catalogDataSource.createArtistAlbum(album)
+    }
+
+    override suspend fun updateArtistAlbum(
+        album: Album,
+        title: String,
+        coverUrl: String,
+        releaseYear: Int,
+        recordLabel: String
+    ): Result<Unit> = runCatching {
+        val (uid, artistId) = requireLinkedArtist()
+        if (album.artistId != artistId) {
+            throw SecurityException("You can only edit your own albums.")
+        }
+        val cleanTitle = title.trim()
+        val cascadableSongIds = if (cleanTitle != album.title) {
+            ArtistStudioValidator.filterCascadableSongs(songsFlow.first(), artistId, uid)
+                .filter { it.albumId == album.id }
+                .map { it.id }
+        } else {
+            emptyList()
+        }
+        catalogDataSource.updateArtistAlbumAndCascadeSongs(
+            albumId = album.id,
+            title = cleanTitle,
+            coverUrl = coverUrl.trim(),
+            releaseYear = releaseYear,
+            recordLabel = recordLabel.trim(),
+            cascadableSongIds = cascadableSongIds
+        )
+    }
+
+    override suspend fun deleteArtistAlbum(albumId: String): Result<Unit> = runCatching {
+        val (_, artistId) = requireLinkedArtist()
+        val currentAlbums = albumsFlow.first()
+        val targetAlbum = currentAlbums.find { it.id == albumId }
+        if (targetAlbum != null && targetAlbum.artistId != artistId) {
+            throw SecurityException("You can only delete your own albums.")
+        }
+        val allSongs = songsFlow.first()
+        if (!ArtistStudioValidator.canDeleteAlbum(albumId, allSongs)) {
+            throw IllegalStateException("Move or delete all tracks in this album before deleting it.")
+        }
+        catalogDataSource.deleteArtistAlbum(albumId)
+    }
+
+    override suspend fun updateArtistProfile(
+        artist: Artist,
+        name: String,
+        bio: String,
+        imageUrl: String
+    ): Result<Unit> = runCatching {
+        val (uid, artistId) = requireLinkedArtist()
+        if (artist.id != artistId) {
+            throw SecurityException("You can only edit your linked artist profile.")
+        }
+        val cleanName = name.trim()
+        val nameChanged = cleanName != artist.name
+        val songUpdates = if (nameChanged) {
+            ArtistStudioValidator.filterCascadableSongs(songsFlow.first(), artistId, uid)
+                .associate { song ->
+                    song.id to ArtistStudioValidator.buildCascadedArtistNames(
+                        song = song,
+                        artistId = artistId,
+                        previousArtistName = artist.name,
+                        newArtistName = cleanName
+                    )
+                }
+        } else {
+            emptyMap()
+        }
+        val albumIds = if (nameChanged) {
+            albumsFlow.first()
+                .filter { it.artistId == artistId }
+                .map { it.id }
+        } else {
+            emptyList()
+        }
+        catalogDataSource.updateArtistProfileAndCascade(
+            artistId = artistId,
+            name = cleanName,
+            bio = bio.trim(),
+            imageUrl = imageUrl.trim(),
+            songArtistUpdates = songUpdates,
+            albumIdsToCascade = albumIds,
+            newArtistNameForCascade = if (nameChanged) cleanName else null
         )
     }
 }

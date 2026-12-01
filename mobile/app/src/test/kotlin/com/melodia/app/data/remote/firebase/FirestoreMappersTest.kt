@@ -318,4 +318,28 @@ class FirestoreMappersTest {
         )
         assertEquals("Composer • Lyricist • Producer", song.groupedCredits[0].rolesFormatted)
     }
+
+    @Test
+    fun songFromMap_mapsOwnerUidAndPreservesNullWhenAbsent() {
+        val owned = FirestoreMappers.songFromMap(
+            id = "s_owned",
+            data = mapOf(
+                "title" to "Artist Track",
+                "audioUrl" to "https://res.cloudinary.com/demo/video/upload/owned.mp3",
+                "ownerUid" to "u_art_1"
+            )
+        )
+        assertEquals("u_art_1", owned.ownerUid)
+        assertEquals("u_art_1", FirestoreMappers.songToMap(owned)["ownerUid"])
+
+        val unowned = FirestoreMappers.songFromMap(
+            id = "s_unowned",
+            data = mapOf(
+                "title" to "Admin Track",
+                "audioUrl" to "https://res.cloudinary.com/demo/video/upload/unowned.mp3"
+            )
+        )
+        assertNull(unowned.ownerUid)
+        assertNull(FirestoreMappers.songToMap(unowned)["ownerUid"])
+    }
 }

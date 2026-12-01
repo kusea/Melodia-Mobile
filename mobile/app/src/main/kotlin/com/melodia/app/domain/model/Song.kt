@@ -71,7 +71,8 @@ data class Song(
     val genres: List<String> = emptyList(),
     val artistIds: List<String> = emptyList(),
     val artists: List<String> = emptyList(),
-    val credits: List<SongCredit> = emptyList()
+    val credits: List<SongCredit> = emptyList(),
+    val ownerUid: String? = null
 ) {
     val durationFormatted: String
         get() {

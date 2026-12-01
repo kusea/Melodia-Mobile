@@ -119,6 +119,12 @@ private class FakeCatalogDataSource : CatalogDataSource {
     var recordQualifiedPlayCalls = 0
     var refreshCatalogCalls = 0
     var lastQualifiedPlayTriple: Triple<String, String, String>? = null
+    val updatedSongIds = mutableListOf<String>()
+    val deletedSongIds = mutableListOf<String>()
+    val deletedAlbumIds = mutableListOf<String>()
+    var lastCascadedAlbumSongIds: List<String> = emptyList()
+    var lastProfileCascadedSongUpdates: Map<String, Pair<String, List<String>>> = emptyMap()
+    var lastProfileCascadedAlbumIds: List<String> = emptyList()
 
     override suspend fun refreshCatalog() {
         refreshCatalogCalls++
@@ -177,6 +183,54 @@ private class FakeCatalogDataSource : CatalogDataSource {
     override suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {
         recordQualifiedPlayCalls++
         lastQualifiedPlayTriple = Triple(uid, songId, artistId)
+    }
+
+    override suspend fun updateArtistSong(
+        songId: String,
+        title: String,
+        albumName: String,
+        albumId: String,
+        durationSec: Int,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String?,
+        releaseDateMs: Long?,
+        genreIds: List<String>,
+        genres: List<String>
+    ) {
+        updatedSongIds.add(songId)
+    }
+
+    override suspend fun deleteArtistSong(songId: String) {
+        deletedSongIds.add(songId)
+    }
+
+    override suspend fun updateArtistAlbumAndCascadeSongs(
+        albumId: String,
+        title: String,
+        coverUrl: String,
+        releaseYear: Int,
+        recordLabel: String,
+        cascadableSongIds: List<String>
+    ) {
+        lastCascadedAlbumSongIds = cascadableSongIds
+    }
+
+    override suspend fun deleteArtistAlbum(albumId: String) {
+        deletedAlbumIds.add(albumId)
+    }
+
+    override suspend fun updateArtistProfileAndCascade(
+        artistId: String,
+        name: String,
+        bio: String,
+        imageUrl: String,
+        songArtistUpdates: Map<String, Pair<String, List<String>>>,
+        albumIdsToCascade: List<String>,
+        newArtistNameForCascade: String?
+    ) {
+        lastProfileCascadedSongUpdates = songArtistUpdates
+        lastProfileCascadedAlbumIds = albumIdsToCascade
     }
 }
 
@@ -405,5 +459,81 @@ class CatalogRepositoryTest {
     fun refreshCatalog_delegatesToDataSource() = runTest {
         catalogRepository.refreshCatalog()
         assertEquals(1, dataSource.refreshCatalogCalls)
+    }
+
+    @Test
+    fun artistStudioCrud_enforcesOwnershipAndCascadesOnlyEditableSongs() = runTest {
+        authRepo.userFlow.value = User(
+            id = "u_art",
+            email = "artist@example.com",
+            displayName = "Aurora Waves",
+            role = "artist",
+            artistId = "a_01"
+        )
+        val ownedSong = dataSource.songsFlow.value[0].copy(id = "s_01", ownerUid = "u_art")
+        val adminOwnedSong = dataSource.songsFlow.value[1].copy(id = "s_02", ownerUid = "u_admin")
+        dataSource.songsFlow.value = listOf(ownedSong, adminOwnedSong)
+
+        val editOwned = catalogRepository.updateArtistSong(
+            song = ownedSong,
+            title = "Midnight Echoes v2",
+            albumName = "Neon Odyssey",
+            albumId = "al_01",
+            durationSec = 225,
+            audioUrl = ownedSong.audioUrl,
+            coverUrl = ownedSong.coverUrl,
+            lyrics = null,
+            releaseDateMs = null,
+            genreIds = emptyList(),
+            genres = emptyList()
+        )
+        assertTrue(editOwned.isSuccess)
+        assertEquals(listOf("s_01"), dataSource.updatedSongIds)
+
+        val editAdminOwned = catalogRepository.updateArtistSong(
+            song = adminOwnedSong,
+            title = "Hacked",
+            albumName = "Neon Odyssey",
+            albumId = "al_01",
+            durationSec = 210,
+            audioUrl = adminOwnedSong.audioUrl,
+            coverUrl = adminOwnedSong.coverUrl,
+            lyrics = null,
+            releaseDateMs = null,
+            genreIds = emptyList(),
+            genres = emptyList()
+        )
+        assertTrue(editAdminOwned.isFailure)
+
+        val deleteAdminOwned = catalogRepository.deleteArtistSong(adminOwnedSong)
+        assertTrue(deleteAdminOwned.isFailure)
+        assertTrue(dataSource.deletedSongIds.isEmpty())
+
+        val album = dataSource.albumsFlow.value.first()
+        val albumUpdate = catalogRepository.updateArtistAlbum(
+            album = album,
+            title = "Neon Odyssey Deluxe",
+            coverUrl = album.coverUrl,
+            releaseYear = 2025,
+            recordLabel = "Melodia Records"
+        )
+        assertTrue(albumUpdate.isSuccess)
+        assertEquals(listOf("s_01"), dataSource.lastCascadedAlbumSongIds)
+
+        val blockedAlbumDelete = catalogRepository.deleteArtistAlbum("al_01")
+        assertTrue(blockedAlbumDelete.isFailure)
+        assertTrue(dataSource.deletedAlbumIds.isEmpty())
+
+        val artist = dataSource.artistsFlow.value.first()
+        val profileUpdate = catalogRepository.updateArtistProfile(
+            artist = artist,
+            name = "Aurora Prime",
+            bio = "Updated bio",
+            imageUrl = artist.imageUrl
+        )
+        assertTrue(profileUpdate.isSuccess)
+        assertEquals(setOf("s_01"), dataSource.lastProfileCascadedSongUpdates.keys)
+        assertEquals("Aurora Prime", dataSource.lastProfileCascadedSongUpdates["s_01"]?.first)
+        assertEquals(listOf("al_01"), dataSource.lastProfileCascadedAlbumIds)
     }
 }

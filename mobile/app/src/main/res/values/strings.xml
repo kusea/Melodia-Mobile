@@ -124,4 +124,61 @@
     <string name="email_address">Email address</string>
     <string name="password">Password</string>
     <string name="guest_mode_alert">Guest Preview: Playback paused after 30 seconds. Please sign in for full experience.</string>
+
+    <!-- Settings Role & Web Admin Separation -->
+    <string name="open_artist_studio">Open Artist Studio</string>
+    <string name="admin_web_panel_title">Admin Catalog &amp; User Management</string>
+    <string name="admin_web_panel_desc">Full catalog, genre, playlist, and user administration is handled in Melodia Web Admin (admin/).</string>
+
+    <!-- Artist Studio -->
+    <string name="artist_studio_title">Artist Studio</string>
+    <string name="artist_studio_access_denied">Artist Studio is available only for verified Artist accounts. Full catalog management is handled in Melodia Web Admin (admin/).</string>
+    <string name="artist_studio_missing_artist_id">Your Artist account does not have a linked artistId yet. Ask an Admin to link your artist profile.</string>
+    <string name="artist_studio_tab_songs">Songs</string>
+    <string name="artist_studio_tab_albums">Albums</string>
+    <string name="artist_studio_tab_profile">Profile</string>
+    <string name="artist_studio_publish_song">Publish New Song</string>
+    <string name="artist_studio_edit_song">Edit Song</string>
+    <string name="artist_studio_cancel_edit">Cancel Edit</string>
+    <string name="artist_studio_song_title">Song Title</string>
+    <string name="artist_studio_linked_artist">Linked Artist (Locked)</string>
+    <string name="artist_studio_album_name">Album Name</string>
+    <string name="artist_studio_pick_album">Pick Album</string>
+    <string name="artist_studio_duration_sec">Duration (seconds)</string>
+    <string name="artist_studio_release_date">Release Date (YYYY-MM-DD or YYYY-MM-DD HH:mm, optional)</string>
+    <string name="artist_studio_audio_url">Audio URL (http:// or https://)</string>
+    <string name="artist_studio_cover_url">Cover Image URL (optional)</string>
+    <string name="artist_studio_lyrics">Synced LRC Lyrics (optional)</string>
+    <string name="artist_studio_genres_label">Genres (optional)</string>
+    <string name="artist_studio_no_genres">No genres selected</string>
+    <string name="artist_studio_choose_genres">Choose Genres</string>
+    <string name="artist_studio_publish_btn">Publish Track</string>
+    <string name="artist_studio_save_changes_btn">Save Changes</string>
+    <string name="artist_studio_my_songs">My Songs (%1$d)</string>
+    <string name="artist_studio_admin_managed_badge">Admin-managed (Read-only)</string>
+    <string name="artist_studio_edit_action">Edit</string>
+    <string name="artist_studio_delete_action">Delete</string>
+    <string name="artist_studio_delete_song_title">Delete Song</string>
+    <string name="artist_studio_delete_song_confirm">Delete \"%1$s\"? This cannot be undone.</string>
+    <string name="artist_studio_create_album">Create Album</string>
+    <string name="artist_studio_edit_album">Edit Album</string>
+    <string name="artist_studio_album_title">Album Title</string>
+    <string name="artist_studio_release_year">Release Year (1900–2100)</string>
+    <string name="artist_studio_record_label">Record Label</string>
+    <string name="artist_studio_save_album_btn">Save Album</string>
+    <string name="artist_studio_my_albums">My Albums (%1$d)</string>
+    <string name="artist_studio_album_meta">%1$d • %2$s • %3$d tracks</string>
+    <string name="artist_studio_delete_album_title">Delete Album</string>
+    <string name="artist_studio_delete_album_confirm">Delete album \"%1$s\"? This cannot be undone.</string>
+    <string name="artist_studio_delete_album_blocked_title">Cannot Delete Album</string>
+    <string name="artist_studio_delete_album_blocked_msg">One or more tracks (including any admin-managed tracks) still reference \"%1$s\". Move those tracks to another album or delete them first.</string>
+    <string name="artist_studio_profile_heading">Artist Profile</string>
+    <string name="artist_studio_verified_badge">Verified Artist</string>
+    <string name="artist_studio_unverified_badge">Standard Artist</string>
+    <string name="artist_studio_artist_name">Artist Name</string>
+    <string name="artist_studio_bio">Bio</string>
+    <string name="artist_studio_image_url">Profile Image URL (optional)</string>
+    <string name="artist_studio_save_profile_btn">Save Profile</string>
+    <string name="artist_studio_cascade_note">Renaming your artist name updates your editable tracks and albums automatically.</string>
+    <string name="artist_studio_ok">OK</string>
 </resources>

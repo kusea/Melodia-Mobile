@@ -1,8 +1,12 @@
 package com.melodia.app.data.remote.firebase
 
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.WriteBatch
+import java.util.Date
+import java.util.UUID
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
@@ -45,6 +49,56 @@ interface CatalogDataSource {
     suspend fun appendHistory(uid: String, songId: String)
     suspend fun clearHistory(uid: String) {}
     suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {}
+
+    // Artist Studio CRUD
+    suspend fun createArtistSong(song: Song, ownerUid: String): String {
+        throw UnsupportedOperationException("Not implemented")
+    }
+    suspend fun updateArtistSong(
+        songId: String,
+        title: String,
+        albumName: String,
+        albumId: String,
+        durationSec: Int,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String?,
+        releaseDateMs: Long?,
+        genreIds: List<String>,
+        genres: List<String>
+    ) {
+        throw UnsupportedOperationException("Not implemented")
+    }
+    suspend fun deleteArtistSong(songId: String) {
+        throw UnsupportedOperationException("Not implemented")
+    }
+    suspend fun createArtistAlbum(album: Album): String {
+        throw UnsupportedOperationException("Not implemented")
+    }
+    suspend fun updateArtistAlbumAndCascadeSongs(
+        albumId: String,
+        title: String,
+        coverUrl: String,
+        releaseYear: Int,
+        recordLabel: String,
+        cascadableSongIds: List<String>
+    ) {
+        throw UnsupportedOperationException("Not implemented")
+    }
+    suspend fun deleteArtistAlbum(albumId: String) {
+        throw UnsupportedOperationException("Not implemented")
+    }
+    suspend fun updateArtistProfileAndCascade(
+        artistId: String,
+        name: String,
+        bio: String,
+        imageUrl: String,
+        songArtistUpdates: Map<String, Pair<String, List<String>>>,
+        albumIdsToCascade: List<String>,
+        newArtistNameForCascade: String?
+    ) {
+        throw UnsupportedOperationException("Not implemented")
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -362,5 +416,152 @@ class FirestoreCatalogDataSource(
             }
             null
         }.await()
+    }
+
+    private suspend fun commitChunkedBatch(operations: List<(WriteBatch) -> Unit>) {
+        if (operations.isEmpty()) return
+        operations.chunked(450).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { op -> op(batch) }
+            batch.commit().await()
+        }
+    }
+
+    override suspend fun createArtistSong(song: Song, ownerUid: String): String {
+        val songId = song.id.ifBlank { "s_${UUID.randomUUID().toString().take(8)}" }
+        val payload = FirestoreMappers.songToMap(song.copy(ownerUid = ownerUid)).toMutableMap()
+        payload["ownerUid"] = ownerUid
+        payload["createdAt"] = FieldValue.serverTimestamp()
+        payload["updatedAt"] = FieldValue.serverTimestamp()
+        db.collection("songs").document(songId).set(payload).await()
+        return songId
+    }
+
+    override suspend fun updateArtistSong(
+        songId: String,
+        title: String,
+        albumName: String,
+        albumId: String,
+        durationSec: Int,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String?,
+        releaseDateMs: Long?,
+        genreIds: List<String>,
+        genres: List<String>
+    ) {
+        val updates = mapOf<String, Any?>(
+            "title" to title.trim(),
+            "album" to albumName.trim().ifBlank { "Single" },
+            "albumId" to albumId.trim(),
+            "durationSec" to durationSec,
+            "audioUrl" to audioUrl.trim(),
+            "coverUrl" to coverUrl.trim(),
+            "lyrics" to lyrics?.trim()?.ifBlank { null },
+            "releaseDate" to releaseDateMs?.let { Timestamp(Date(it)) },
+            "genreIds" to genreIds,
+            "genres" to genres,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("songs").document(songId).update(updates).await()
+    }
+
+    override suspend fun deleteArtistSong(songId: String) {
+        db.collection("songs").document(songId).delete().await()
+    }
+
+    override suspend fun createArtistAlbum(album: Album): String {
+        val albumId = album.id.ifBlank { "alb_${UUID.randomUUID().toString().take(8)}" }
+        val payload = FirestoreMappers.albumToMap(album).toMutableMap()
+        payload["createdAt"] = FieldValue.serverTimestamp()
+        payload["updatedAt"] = FieldValue.serverTimestamp()
+        db.collection("albums").document(albumId).set(payload).await()
+        return albumId
+    }
+
+    override suspend fun updateArtistAlbumAndCascadeSongs(
+        albumId: String,
+        title: String,
+        coverUrl: String,
+        releaseYear: Int,
+        recordLabel: String,
+        cascadableSongIds: List<String>
+    ) {
+        val cleanTitle = title.trim()
+        val albumUpdates = mapOf<String, Any?>(
+            "title" to cleanTitle,
+            "coverUrl" to coverUrl.trim(),
+            "releaseYear" to releaseYear,
+            "recordLabel" to recordLabel.trim(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        val ops = mutableListOf<(WriteBatch) -> Unit>()
+        ops.add { batch ->
+            batch.update(db.collection("albums").document(albumId), albumUpdates)
+        }
+        cascadableSongIds.forEach { songId ->
+            ops.add { batch ->
+                batch.update(
+                    db.collection("songs").document(songId),
+                    mapOf(
+                        "album" to cleanTitle,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+        }
+        commitChunkedBatch(ops)
+    }
+
+    override suspend fun deleteArtistAlbum(albumId: String) {
+        db.collection("albums").document(albumId).delete().await()
+    }
+
+    override suspend fun updateArtistProfileAndCascade(
+        artistId: String,
+        name: String,
+        bio: String,
+        imageUrl: String,
+        songArtistUpdates: Map<String, Pair<String, List<String>>>,
+        albumIdsToCascade: List<String>,
+        newArtistNameForCascade: String?
+    ) {
+        val cleanName = name.trim()
+        val profileUpdates = mapOf<String, Any?>(
+            "name" to cleanName,
+            "bio" to bio.trim(),
+            "imageUrl" to imageUrl.trim(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        val ops = mutableListOf<(WriteBatch) -> Unit>()
+        ops.add { batch ->
+            batch.update(db.collection("artists").document(artistId), profileUpdates)
+        }
+        if (newArtistNameForCascade != null) {
+            songArtistUpdates.forEach { (songId, artistPair) ->
+                ops.add { batch ->
+                    batch.update(
+                        db.collection("songs").document(songId),
+                        mapOf(
+                            "artist" to artistPair.first,
+                            "artists" to artistPair.second,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            albumIdsToCascade.forEach { albumId ->
+                ops.add { batch ->
+                    batch.update(
+                        db.collection("albums").document(albumId),
+                        mapOf(
+                            "artist" to newArtistNameForCascade,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+        }
+        commitChunkedBatch(ops)
     }
 }

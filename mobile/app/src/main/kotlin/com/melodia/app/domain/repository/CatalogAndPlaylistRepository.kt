@@ -27,6 +27,7 @@ interface CatalogRepository {
     fun getCatalogSyncStatus(): Flow<CatalogSyncStatus> = flowOf(CatalogSyncStatus(isLoading = false))
     suspend fun refreshCatalog() {}
     fun getAllSongs(): Flow<List<Song>> = getQuickPicks()
+    fun getAllAlbums(): Flow<List<Album>> = flowOf(emptyList())
     fun getQuickPicks(): Flow<List<Song>>
     fun getJumpBackIn(): Flow<List<Song>>
     fun getNewReleases(): Flow<List<Song>> = flowOf(emptyList())
@@ -52,6 +53,64 @@ interface CatalogRepository {
     suspend fun recordPlayHistory(songId: String)
     suspend fun clearListeningHistory() {}
     suspend fun recordQualifiedPlay(song: Song) {}
+
+    // Artist Studio CRUD
+    suspend fun createArtistSong(
+        title: String,
+        artistName: String,
+        albumName: String,
+        albumId: String,
+        durationSec: Int,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String?,
+        releaseDateMs: Long?,
+        genreIds: List<String>,
+        genres: List<String>
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun updateArtistSong(
+        song: Song,
+        title: String,
+        albumName: String,
+        albumId: String,
+        durationSec: Int,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String?,
+        releaseDateMs: Long?,
+        genreIds: List<String>,
+        genres: List<String>
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun deleteArtistSong(song: Song): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun createArtistAlbum(
+        title: String,
+        artistName: String,
+        coverUrl: String,
+        releaseYear: Int,
+        recordLabel: String
+    ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun updateArtistAlbum(
+        album: Album,
+        title: String,
+        coverUrl: String,
+        releaseYear: Int,
+        recordLabel: String
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun deleteArtistAlbum(albumId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun updateArtistProfile(
+        artist: Artist,
+        name: String,
+        bio: String,
+        imageUrl: String
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("Not implemented"))
 }
 
 interface PlaylistRepository {

@@ -71,7 +71,7 @@ import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.AddSongOutcome
 import com.melodia.app.domain.repository.CatalogSyncStatus
 import com.melodia.app.domain.repository.DownloadEnqueueOutcome
-import com.melodia.app.presentation.admin.AdminScreen
+import com.melodia.app.presentation.admin.ArtistStudioScreen
 import com.melodia.app.presentation.artist.AlbumDetailScreen
 import com.melodia.app.presentation.artist.ArtistDetailScreen
 import com.melodia.app.presentation.auth.AuthScreen
@@ -111,7 +111,7 @@ sealed class Screen {
     object Favorites : Screen()
     object History : Screen()
     object Settings : Screen()
-    object Admin : Screen()
+    object ArtistStudio : Screen()
     object Auth : Screen()
 }
 
@@ -854,7 +854,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onClearCache = {
                             runCatching { context.cacheDir.deleteRecursively() }
                         },
-                        onOpenAdmin = { backStack.push(Screen.Admin) },
+                        onOpenArtistStudio = {
+                            if (currentUser?.role == "artist") {
+                                backStack.push(Screen.ArtistStudio)
+                            }
+                        },
                         onRequestArtistRole = { stageName ->
                             scope.launch {
                                 container.authRepository.requestArtistRole(stageName)
@@ -877,11 +881,18 @@ fun MelodiaAppRoot(container: AppContainer) {
                     )
                 }
 
-                is Screen.Admin -> {
-                    AdminScreen(
-                        onBack = { backStack.pop() },
-                        currentUser = currentUser
-                    )
+                is Screen.ArtistStudio -> {
+                    if (currentUser?.role == "artist") {
+                        ArtistStudioScreen(
+                            currentUser = currentUser,
+                            onBack = { backStack.pop() },
+                            catalogRepository = container.catalogRepository
+                        )
+                    } else {
+                        LaunchedEffect(Unit) {
+                            backStack.pop()
+                        }
+                    }
                 }
 
                 is Screen.Auth -> {
