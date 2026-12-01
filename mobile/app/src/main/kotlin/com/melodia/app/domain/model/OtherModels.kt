@@ -67,3 +67,8 @@ data class SleepTimerConfig(
     val remainingSeconds: Int = 0,
     val isRunning: Boolean = false
 )
+
+data class HistoryEntry(
+    val song: Song,
+    val playedAtEpochMs: Long
+)

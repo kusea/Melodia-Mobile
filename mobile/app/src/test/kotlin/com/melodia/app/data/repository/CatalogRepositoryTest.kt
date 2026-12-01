@@ -2,6 +2,7 @@ package com.melodia.app.data.repository
 
 import com.melodia.app.data.local.preferences.RecentSearchLocalStore
 import com.melodia.app.data.remote.firebase.CatalogDataSource
+import com.melodia.app.data.remote.firebase.RawHistoryRecord
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,7 +99,7 @@ private class FakeCatalogDataSource : CatalogDataSource {
     val favoriteIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     val followedArtistIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     val recentSearchesFlow = MutableStateFlow<List<String>>(emptyList())
-    val historyIdsFlow = MutableStateFlow<List<String>>(emptyList())
+    val historyRecordsFlow = MutableStateFlow<List<RawHistoryRecord>>(emptyList())
     val genresFlow = MutableStateFlow(
         listOf(
             Genre(
@@ -113,6 +115,7 @@ private class FakeCatalogDataSource : CatalogDataSource {
     var saveRecentSearchCalls = 0
     var clearRecentSearchesCalls = 0
     var appendHistoryCalls = 0
+    var clearHistoryCalls = 0
     var recordQualifiedPlayCalls = 0
     var lastQualifiedPlayTriple: Triple<String, String, String>? = null
 
@@ -124,7 +127,9 @@ private class FakeCatalogDataSource : CatalogDataSource {
     override fun observeFavoriteIds(uid: String): Flow<Set<String>> = favoriteIdsFlow.asStateFlow()
     override fun observeFollowedArtistIds(uid: String): Flow<Set<String>> = followedArtistIdsFlow.asStateFlow()
     override fun observeRecentSearches(uid: String): Flow<List<String>> = recentSearchesFlow.asStateFlow()
-    override fun observeHistorySongIds(uid: String): Flow<List<String>> = historyIdsFlow.asStateFlow()
+    override fun observeHistoryRecords(uid: String): Flow<List<RawHistoryRecord>> = historyRecordsFlow.asStateFlow()
+    override fun observeHistorySongIds(uid: String): Flow<List<String>> =
+        historyRecordsFlow.map { list -> list.map { it.songId }.distinct() }
 
     override suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean) {
         setFavoriteCalls++
@@ -156,7 +161,12 @@ private class FakeCatalogDataSource : CatalogDataSource {
 
     override suspend fun appendHistory(uid: String, songId: String) {
         appendHistoryCalls++
-        historyIdsFlow.value = listOf(songId) + historyIdsFlow.value.filterNot { it == songId }
+        historyRecordsFlow.value = listOf(RawHistoryRecord(songId, System.currentTimeMillis())) + historyRecordsFlow.value
+    }
+
+    override suspend fun clearHistory(uid: String) {
+        clearHistoryCalls++
+        historyRecordsFlow.value = emptyList()
     }
 
     override suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {
@@ -359,5 +369,30 @@ class CatalogRepositoryTest {
 
         repoWithLocal.clearRecentSearches()
         assertTrue(repoWithLocal.getRecentSearches().first().isEmpty())
+    }
+
+    @Test
+    fun getListeningHistoryEntries_preservesTimestampsAndClearsHistory() = runTest {
+        val t1 = 1_700_000_100_000L
+        val t2 = 1_700_000_200_000L
+        dataSource.historyRecordsFlow.value = listOf(
+            RawHistoryRecord("s_02", t2),
+            RawHistoryRecord("s_01", t1)
+        )
+
+        val entries = catalogRepository.getListeningHistoryEntries().first()
+        assertEquals(2, entries.size)
+        assertEquals("s_02", entries[0].song.id)
+        assertEquals(t2, entries[0].playedAtEpochMs)
+        assertEquals("s_01", entries[1].song.id)
+        assertEquals(t1, entries[1].playedAtEpochMs)
+
+        catalogRepository.clearListeningHistory()
+        assertEquals(1, dataSource.clearHistoryCalls)
+        assertTrue(catalogRepository.getListeningHistoryEntries().first().isEmpty())
+
+        authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
+        catalogRepository.clearListeningHistory()
+        assertEquals(1, dataSource.clearHistoryCalls)
     }
 }

@@ -40,7 +40,8 @@ fun SongItemRow(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     indexNumber: Int? = null,
-    isPlayingThisSong: Boolean = false
+    isPlayingThisSong: Boolean = false,
+    trailingBadgeText: String? = null
 ) {
     Row(
         modifier = modifier
@@ -112,6 +113,21 @@ fun SongItemRow(
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (!trailingBadgeText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = trailingBadgeText,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .background(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
 

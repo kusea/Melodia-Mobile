@@ -15,7 +15,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+
+data class RawHistoryRecord(
+    val songId: String,
+    val playedAtEpochMs: Long
+)
 
 interface CatalogDataSource {
     fun observeCatalogStatus(): Flow<CatalogSyncStatus> = flowOf(CatalogSyncStatus(isLoading = false))
@@ -27,12 +33,14 @@ interface CatalogDataSource {
     fun observeFavoriteIds(uid: String): Flow<Set<String>>
     fun observeFollowedArtistIds(uid: String): Flow<Set<String>> = flowOf(emptySet())
     fun observeRecentSearches(uid: String): Flow<List<String>> = flowOf(emptyList())
+    fun observeHistoryRecords(uid: String): Flow<List<RawHistoryRecord>> = flowOf(emptyList())
     fun observeHistorySongIds(uid: String): Flow<List<String>>
     suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean)
     suspend fun setFollowArtist(uid: String, artistId: String, isFollowed: Boolean) {}
     suspend fun saveRecentSearch(uid: String, term: String) {}
     suspend fun clearRecentSearches(uid: String) {}
     suspend fun appendHistory(uid: String, songId: String)
+    suspend fun clearHistory(uid: String) {}
     suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {}
 }
 
@@ -172,23 +180,29 @@ class FirestoreCatalogDataSource(
         awaitClose { listener.remove() }
     }
 
-    override fun observeHistorySongIds(uid: String): Flow<List<String>> = callbackFlow {
+    override fun observeHistoryRecords(uid: String): Flow<List<RawHistoryRecord>> = callbackFlow {
         val listener = db.collection("users").document(uid)
             .collection("history")
             .orderBy("playedAt", Query.Direction.DESCENDING)
-            .limit(50)
+            .limit(100)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) {
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
-                val songIds = snapshot.documents
-                    .mapNotNull { it.getString("songId") }
-                    .distinct()
-                trySend(songIds)
+                val records = snapshot.documents.mapNotNull { doc ->
+                    val songId = doc.getString("songId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val playedAtMs = doc.getTimestamp("playedAt")?.toDate()?.time
+                        ?: System.currentTimeMillis()
+                    RawHistoryRecord(songId = songId, playedAtEpochMs = playedAtMs)
+                }
+                trySend(records)
             }
         awaitClose { listener.remove() }
     }
+
+    override fun observeHistorySongIds(uid: String): Flow<List<String>> =
+        observeHistoryRecords(uid).map { list -> list.map { it.songId }.distinct() }
 
     override suspend fun setFavorite(uid: String, songId: String, isFavorite: Boolean) {
         val docRef = db.collection("users").document(uid)
@@ -253,6 +267,17 @@ class FirestoreCatalogDataSource(
                     "playedAt" to FieldValue.serverTimestamp()
                 )
             )
+    }
+
+    override suspend fun clearHistory(uid: String) {
+        val ref = db.collection("users").document(uid).collection("history")
+        val snap = ref.get().await()
+        if (snap.isEmpty) return
+        snap.documents.chunked(500).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
     }
 
     override suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {

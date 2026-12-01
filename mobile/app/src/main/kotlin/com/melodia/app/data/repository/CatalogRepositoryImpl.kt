@@ -6,6 +6,7 @@ import com.melodia.app.data.remote.firebase.FirestoreCatalogDataSource
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
+import com.melodia.app.domain.model.HistoryEntry
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.model.SonicChemistryMatch
@@ -142,6 +143,20 @@ class CatalogRepositoryImpl(
             historyIds.mapNotNull { byId[it] }
         }
 
+    private val historyEntriesFlow: Flow<List<HistoryEntry>> = authRepository.getCurrentUser()
+        .flatMapLatest { user ->
+            if (user == null || user.isGuest) flowOf(emptyList())
+            else catalogDataSource.observeHistoryRecords(user.id)
+        }
+        .combine(songsFlow) { records, songs ->
+            val byId = songs.associateBy { it.id }
+            records.mapNotNull { record ->
+                byId[record.songId]?.let { song ->
+                    HistoryEntry(song = song, playedAtEpochMs = record.playedAtEpochMs)
+                }
+            }
+        }
+
     override fun getCatalogSyncStatus(): Flow<CatalogSyncStatus> = catalogDataSource.observeCatalogStatus()
 
     override fun getAllSongs(): Flow<List<Song>> = songsFlow
@@ -269,10 +284,18 @@ class CatalogRepositoryImpl(
 
     override fun getListeningHistory(): Flow<List<Song>> = historyFlow
 
+    override fun getListeningHistoryEntries(): Flow<List<HistoryEntry>> = historyEntriesFlow
+
     override suspend fun recordPlayHistory(songId: String) {
         val user = authRepository.getCurrentUser().firstOrNull() ?: return
         if (user.isGuest) return
         catalogDataSource.appendHistory(user.id, songId)
+    }
+
+    override suspend fun clearListeningHistory() {
+        val user = authRepository.getCurrentUser().firstOrNull() ?: return
+        if (user.isGuest) return
+        catalogDataSource.clearHistory(user.id)
     }
 
     override suspend fun recordQualifiedPlay(song: Song) {

@@ -3,6 +3,7 @@ package com.melodia.app.domain.repository
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
+import com.melodia.app.domain.model.HistoryEntry
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.model.SonicChemistryMatch
@@ -46,7 +47,9 @@ interface CatalogRepository {
     suspend fun saveRecentSearch(term: String) {}
     suspend fun clearRecentSearches() {}
     fun getListeningHistory(): Flow<List<Song>>
+    fun getListeningHistoryEntries(): Flow<List<HistoryEntry>> = flowOf(emptyList())
     suspend fun recordPlayHistory(songId: String)
+    suspend fun clearListeningHistory() {}
     suspend fun recordQualifiedPlay(song: Song) {}
 }
 

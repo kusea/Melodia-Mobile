@@ -83,6 +83,7 @@ import com.melodia.app.presentation.common.SongCreditsSheet
 import com.melodia.app.presentation.downloads.DownloadsScreen
 import com.melodia.app.presentation.home.HomeScreen
 import com.melodia.app.presentation.library.FavoritesScreen
+import com.melodia.app.presentation.library.HistoryGrouper
 import com.melodia.app.presentation.library.HistoryScreen
 import com.melodia.app.presentation.library.LibraryScreen
 import com.melodia.app.presentation.library.PlaylistDetailScreen
@@ -169,7 +170,7 @@ fun MelodiaAppRoot(container: AppContainer) {
     val popularArtists by container.catalogRepository.getPopularArtists().collectAsState(initial = emptyList())
     val curatedPlaylists by container.catalogRepository.getCuratedMixes().collectAsState(initial = emptyList())
     val favoriteSongs by container.catalogRepository.getFavorites().collectAsState(initial = emptyList())
-    val listeningHistory by container.catalogRepository.getListeningHistory().collectAsState(initial = emptyList())
+    val listeningHistoryEntries by container.catalogRepository.getListeningHistoryEntries().collectAsState(initial = emptyList())
     val recentSearches by container.catalogRepository.getRecentSearches().collectAsState(initial = emptyList())
     val allAlbums = remember(popularArtists) {
         popularArtists.flatMap { it.albums }.distinctBy { it.id }
@@ -794,13 +795,23 @@ fun MelodiaAppRoot(container: AppContainer) {
                 }
 
                 is Screen.History -> {
+                    val groupedHistorySongs = remember(listeningHistoryEntries) {
+                        HistoryGrouper.groupByDay(listeningHistoryEntries)
+                            .flatMap { group -> group.entries.map { it.song } }
+                            .distinctBy { it.id }
+                    }
                     HistoryScreen(
-                        songs = listeningHistory,
+                        entries = listeningHistoryEntries,
                         onBack = { backStack.pop() },
                         onSongClick = { song ->
-                            playWithOfflineGuard(song, listeningHistory)
+                            playWithOfflineGuard(song, groupedHistorySongs)
                         },
-                        onSongMoreClick = { song -> actionSheetSong = song }
+                        onSongMoreClick = { song -> actionSheetSong = song },
+                        onClearHistory = {
+                            scope.launch {
+                                runCatching { container.catalogRepository.clearListeningHistory() }
+                            }
+                        }
                     )
                 }
 
