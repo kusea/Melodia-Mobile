@@ -19,6 +19,7 @@ import com.melodia.app.data.local.downloads.DownloadedSongRecord
 import com.melodia.app.data.local.downloads.LocalDownloadStore
 import com.melodia.app.data.local.downloads.PausedDownloadRecord
 import com.melodia.app.data.local.security.AesCipherManager
+import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -223,6 +224,10 @@ class DownloadWorker(
             )
             showFinalNotification(songId, "Download complete", "$title • $artist", isError = false)
             Result.success()
+        } catch (ce: CancellationException) {
+            encryptTempFile.delete()
+            handleStopped(store, startGen, songId, title, artist, coverUrl, rawPartFile, lastKnownTotalBytes)
+            throw ce
         } catch (_: IOException) {
             encryptTempFile.delete()
             if (isStopped) {

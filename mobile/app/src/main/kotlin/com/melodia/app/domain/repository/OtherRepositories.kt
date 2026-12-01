@@ -7,6 +7,14 @@ import com.melodia.app.domain.model.User
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE
+}
 
 enum class DownloadEnqueueOutcome {
     QUEUED,
@@ -52,13 +60,16 @@ interface PlayerRepository {
     val currentPositionMs: StateFlow<Long>
     val durationMs: StateFlow<Long>
     val isShuffleEnabled: StateFlow<Boolean>
-    val isRepeatEnabled: StateFlow<Boolean>
+    val repeatMode: StateFlow<RepeatMode>
+    val isBuffering: StateFlow<Boolean>
     val currentQueue: StateFlow<List<Song>>
     val sleepTimerConfig: StateFlow<SleepTimerConfig>
     val guestPreviewReached: StateFlow<Boolean>
     val playbackError: StateFlow<String?>
 
     fun playSong(song: Song, queue: List<Song> = listOf(song))
+    fun playNext(song: Song)
+    fun addToQueue(song: Song)
     fun dismissGuestPreviewNotice()
     fun dismissPlaybackError()
     fun togglePlayPause()
