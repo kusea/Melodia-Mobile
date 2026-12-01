@@ -81,6 +81,7 @@ fun DownloadsScreen(
     onSongMoreClick: (Song) -> Unit,
     onShuffleAll: () -> Unit,
     onDeleteDownload: (String) -> Unit = {},
+    onPauseTask: (String) -> Unit = {},
     onCancelTask: (String) -> Unit = {},
     onRetryDownload: (String) -> Unit = {},
     isStandaloneOfflineMode: Boolean = false,
@@ -155,27 +156,32 @@ fun DownloadsScreen(
                     val hasInProgress = activeTasks.any {
                         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
                     }
+                    val hasPaused = activeTasks.any { it.status == DownloadStatus.PAUSED }
                     val bannerIcon = when {
                         hasFailed -> Icons.Default.Warning
                         hasInProgress -> Icons.Default.CloudDownload
+                        hasPaused -> Icons.Default.Pause
                         downloadedSongs.isNotEmpty() -> Icons.Default.CheckCircle
                         else -> Icons.Default.DownloadDone
                     }
                     val bannerTint = when {
                         hasFailed -> HiResGold
                         hasInProgress -> NeonViolet
+                        hasPaused -> CyanAccent
                         downloadedSongs.isNotEmpty() -> CyanAccent
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     val bannerTitle = when {
                         hasFailed -> "Some Downloads Failed"
                         hasInProgress -> "Downloads in Progress"
+                        hasPaused -> "Downloads Paused"
                         downloadedSongs.isNotEmpty() -> stringResource(R.string.offline_mode_ready)
                         else -> "No Offline Tracks Yet"
                     }
                     val bannerSubtitle = when {
                         hasFailed -> "Tap retry below or check your network connection."
                         hasInProgress -> "${activeTasks.size} track(s) syncing for offline playback."
+                        hasPaused -> "${activeTasks.size} paused download(s). Tap play to resume."
                         downloadedSongs.isNotEmpty() -> stringResource(R.string.all_cached_ready)
                         else -> "Download songs from the player or song menu to listen offline."
                     }
@@ -367,28 +373,57 @@ fun DownloadsScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 )
-                                if (task.status == DownloadStatus.FAILED) {
-                                    IconButton(
-                                        onClick = { onRetryDownload(task.songId) },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = "Retry download",
-                                            tint = NeonViolet,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                when (task.status) {
+                                    DownloadStatus.FAILED -> {
+                                        IconButton(
+                                            onClick = { onRetryDownload(task.songId) },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Refresh,
+                                                contentDescription = "Retry download",
+                                                tint = NeonViolet,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
+                                    DownloadStatus.PAUSED -> {
+                                        IconButton(
+                                            onClick = { onRetryDownload(task.songId) },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Resume download",
+                                                tint = NeonViolet,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
+                                        IconButton(
+                                            onClick = { onPauseTask(task.songId) },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Pause,
+                                                contentDescription = "Pause download",
+                                                tint = CyanAccent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    DownloadStatus.COMPLETED -> Unit
                                 }
                                 IconButton(
                                     onClick = { onCancelTask(task.songId) },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Cancel download",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }

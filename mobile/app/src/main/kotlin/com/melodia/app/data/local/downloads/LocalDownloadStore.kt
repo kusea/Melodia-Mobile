@@ -16,8 +16,8 @@ object DownloadGuardPolicy {
 
     fun hasSufficientStorage(freeBytes: Long): Boolean = freeBytes >= MIN_FREE_BYTES
 
-    fun requiredNetworkType(isWifiOnly: Boolean): NetworkType =
-        if (isWifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+    fun requiredNetworkType(isWifiOnly: Boolean, allowCellularOnce: Boolean = false): NetworkType =
+        if (isWifiOnly && !allowCellularOnce) NetworkType.UNMETERED else NetworkType.CONNECTED
 
     fun canUserDownload(isAuthenticated: Boolean, isGuest: Boolean): Boolean =
         isAuthenticated && !isGuest
@@ -28,15 +28,30 @@ object DownloadGuardPolicy {
         alreadyDownloaded: Boolean,
         freeBytes: Long,
         isWifiOnly: Boolean,
-        isOnUnmeteredNetwork: Boolean
+        isOnUnmeteredNetwork: Boolean,
+        allowCellularOnce: Boolean = false
     ): DownloadEnqueueOutcome {
         if (!canUserDownload(isAuthenticated, isGuest)) return DownloadEnqueueOutcome.GUEST_BLOCKED
         if (alreadyDownloaded) return DownloadEnqueueOutcome.ALREADY_DOWNLOADED
         if (!hasSufficientStorage(freeBytes)) return DownloadEnqueueOutcome.INSUFFICIENT_STORAGE
-        if (isWifiOnly && !isOnUnmeteredNetwork) return DownloadEnqueueOutcome.WAITING_FOR_WIFI
+        if (isWifiOnly && !isOnUnmeteredNetwork && !allowCellularOnce) return DownloadEnqueueOutcome.WAITING_FOR_WIFI
         return DownloadEnqueueOutcome.QUEUED
     }
+
+    fun shouldAppendRangeResponse(httpStatusCode: Int, existingBytes: Long): Boolean =
+        httpStatusCode == 206 && existingBytes > 0L
 }
+
+@Serializable
+data class PausedDownloadRecord(
+    val songId: String,
+    val title: String,
+    val artist: String,
+    val coverUrl: String = "",
+    val rawPartPath: String,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L
+)
 
 @Serializable
 data class DownloadedSongRecord(
@@ -92,19 +107,44 @@ class LocalDownloadStore(private val baseDir: File) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
     private val indexFile: File
         get() = File(baseDir, "downloads_index.json")
+    private val pausedFile: File
+        get() = File(baseDir, "downloads_paused.json")
 
     private val lock = Any()
     private val _recordsFlow = MutableStateFlow<List<DownloadedSongRecord>>(emptyList())
     val recordsFlow: StateFlow<List<DownloadedSongRecord>> = _recordsFlow.asStateFlow()
 
+    private val _pausedRecordsFlow = MutableStateFlow<List<PausedDownloadRecord>>(emptyList())
+    val pausedRecordsFlow: StateFlow<List<PausedDownloadRecord>> = _pausedRecordsFlow.asStateFlow()
+
+    private val deletedSongIds = mutableSetOf<String>()
+    private var clearGeneration: Long = 0L
+
     init {
         baseDir.mkdirs()
-        _recordsFlow.value = readFromDisk()
+        _recordsFlow.value = readJsonList(indexFile)
+        _pausedRecordsFlow.value = readJsonList(pausedFile)
     }
 
     fun downloadsDir(): File = File(baseDir, "files").apply { mkdirs() }
 
+    fun rawPartFile(songId: String): File = File(downloadsDir(), "$songId.raw.part")
+
+    fun currentGeneration(): Long = synchronized(lock) { clearGeneration }
+
+    fun markDeleted(songId: String) {
+        synchronized(lock) { deletedSongIds.add(songId) }
+    }
+
+    fun clearDeletedMark(songId: String) {
+        synchronized(lock) { deletedSongIds.remove(songId) }
+    }
+
+    fun isDeleted(songId: String): Boolean = synchronized(lock) { songId in deletedSongIds }
+
     fun getAllRecords(): List<DownloadedSongRecord> = _recordsFlow.value
+
+    fun getPausedTasks(): List<PausedDownloadRecord> = _pausedRecordsFlow.value
 
     fun getLocalFilePath(songId: String): String? {
         val rec = _recordsFlow.value.find { it.songId == songId } ?: return null
@@ -117,28 +157,67 @@ class LocalDownloadStore(private val baseDir: File) {
     fun saveRecord(record: DownloadedSongRecord) {
         synchronized(lock) {
             val updated = _recordsFlow.value.filterNot { it.songId == record.songId } + record
-            writeToDisk(updated)
+            writeAtomicJson(indexFile, "downloads_index.json.tmp", json.encodeToString(updated))
             _recordsFlow.value = updated
+        }
+    }
+
+    fun savePausedTask(record: PausedDownloadRecord) {
+        synchronized(lock) {
+            val updated = _pausedRecordsFlow.value.filterNot { it.songId == record.songId } + record
+            writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updated))
+            _pausedRecordsFlow.value = updated
+        }
+    }
+
+    /**
+     * Removes paused task metadata without deleting the `.raw.part` partial file.
+     */
+    fun removePausedTask(songId: String) {
+        synchronized(lock) {
+            val updated = _pausedRecordsFlow.value.filterNot { it.songId == songId }
+            if (updated.size != _pausedRecordsFlow.value.size) {
+                writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updated))
+                _pausedRecordsFlow.value = updated
+            }
         }
     }
 
     fun deleteRecord(songId: String) {
         synchronized(lock) {
+            deletedSongIds.add(songId)
             val target = _recordsFlow.value.find { it.songId == songId }
             if (target != null) {
                 runCatching { File(target.encryptedFilePath).delete() }
             }
-            val updated = _recordsFlow.value.filterNot { it.songId == songId }
-            writeToDisk(updated)
-            _recordsFlow.value = updated
+            val pausedTarget = _pausedRecordsFlow.value.find { it.songId == songId }
+            if (pausedTarget != null) {
+                runCatching { File(pausedTarget.rawPartPath).delete() }
+            }
+            runCatching {
+                File(downloadsDir(), "$songId.enc").delete()
+                File(downloadsDir(), "$songId.enc.tmp").delete()
+                File(downloadsDir(), "$songId.enc.part").delete()
+                rawPartFile(songId).delete()
+            }
+
+            val updatedRecords = _recordsFlow.value.filterNot { it.songId == songId }
+            writeAtomicJson(indexFile, "downloads_index.json.tmp", json.encodeToString(updatedRecords))
+            _recordsFlow.value = updatedRecords
+
+            val updatedPaused = _pausedRecordsFlow.value.filterNot { it.songId == songId }
+            writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updatedPaused))
+            _pausedRecordsFlow.value = updatedPaused
         }
     }
 
     /**
-     * Deletes all downloaded encrypted files, partial files, and the index on logout.
+     * Deletes all downloaded encrypted files, partial files, paused records, and indexes on logout.
      */
     fun clearAll() {
         synchronized(lock) {
+            clearGeneration++
+            deletedSongIds.clear()
             runCatching {
                 downloadsDir().listFiles()?.forEach { file ->
                     if (file.isFile) {
@@ -150,33 +229,37 @@ class LocalDownloadStore(private val baseDir: File) {
                 _recordsFlow.value.forEach { rec ->
                     File(rec.encryptedFilePath).delete()
                 }
+                _pausedRecordsFlow.value.forEach { rec ->
+                    File(rec.rawPartPath).delete()
+                }
             }
             runCatching {
-                if (indexFile.exists()) {
-                    indexFile.delete()
-                }
+                if (indexFile.exists()) indexFile.delete()
                 File(baseDir, "downloads_index.json.tmp").delete()
+                if (pausedFile.exists()) pausedFile.delete()
+                File(baseDir, "downloads_paused.json.tmp").delete()
             }
             _recordsFlow.value = emptyList()
+            _pausedRecordsFlow.value = emptyList()
         }
     }
 
-    private fun readFromDisk(): List<DownloadedSongRecord> {
-        if (!indexFile.exists()) return emptyList()
+    private inline fun <reified T> readJsonList(file: File): List<T> {
+        if (!file.exists()) return emptyList()
         return runCatching {
-            val raw = indexFile.readText()
+            val raw = file.readText()
             if (raw.isBlank()) emptyList()
-            else json.decodeFromString<List<DownloadedSongRecord>>(raw)
+            else json.decodeFromString<List<T>>(raw)
         }.getOrDefault(emptyList())
     }
 
-    private fun writeToDisk(records: List<DownloadedSongRecord>) {
+    private fun writeAtomicJson(targetFile: File, tempName: String, encoded: String) {
         baseDir.mkdirs()
-        val tempFile = File(baseDir, "downloads_index.json.tmp")
-        tempFile.writeText(json.encodeToString(records))
-        if (indexFile.exists()) {
-            indexFile.delete()
+        val tempFile = File(baseDir, tempName)
+        tempFile.writeText(encoded)
+        if (targetFile.exists()) {
+            targetFile.delete()
         }
-        tempFile.renameTo(indexFile)
+        tempFile.renameTo(targetFile)
     }
 }

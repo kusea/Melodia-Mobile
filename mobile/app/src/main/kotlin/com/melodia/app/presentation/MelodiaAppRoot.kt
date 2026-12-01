@@ -129,6 +129,7 @@ fun MelodiaAppRoot(container: AppContainer) {
     var creditsSheetSong by remember { mutableStateOf<Song?>(null) }
     var playlistPickerSongId by remember { mutableStateOf<String?>(null) }
     var duplicateConfirmTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var cellularConfirmSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -159,21 +160,6 @@ fun MelodiaAppRoot(container: AppContainer) {
         contract = ActivityResultContracts.RequestPermission()
     ) { }
 
-    LaunchedEffect(currentSong) {
-        if (currentSong != null && !askedNotificationPermission &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        ) {
-            askedNotificationPermission = true
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-
     val allSongs by container.catalogRepository.getAllSongs().collectAsState(initial = emptyList())
     val allGenres by container.catalogRepository.getGenres().collectAsState(initial = emptyList())
     val quickPicks by container.catalogRepository.getQuickPicks().collectAsState(initial = emptyList())
@@ -192,6 +178,20 @@ fun MelodiaAppRoot(container: AppContainer) {
     val userPlaylists by container.playlistRepository.getUserPlaylists().collectAsState(initial = emptyList())
     val downloadedSongs by container.downloadRepository.getDownloadedSongs().collectAsState(initial = emptyList())
     val activeTasks by container.downloadRepository.getActiveTasks().collectAsState(initial = emptyList())
+    LaunchedEffect(currentSong, activeTasks.isNotEmpty()) {
+        if ((currentSong != null || activeTasks.isNotEmpty()) && !askedNotificationPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            askedNotificationPermission = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
     val storageInfo by container.downloadRepository.getStorageInfo().collectAsState(
         initial = com.melodia.app.domain.repository.StorageInfo(0, 0, 0)
     )
@@ -584,8 +584,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onDeleteDownload = { songId ->
                             scope.launch { container.downloadRepository.deleteDownload(songId) }
                         },
-                        onCancelTask = { songId ->
+                        onPauseTask = { songId ->
                             scope.launch { container.downloadRepository.pauseDownload(songId) }
+                        },
+                        onCancelTask = { songId ->
+                            scope.launch { container.downloadRepository.deleteDownload(songId) }
                         },
                         onRetryDownload = { songId ->
                             scope.launch { container.downloadRepository.resumeDownload(songId) }
@@ -623,25 +626,30 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     return@launch
                                 }
                                 var queued = 0
-                                var waitingWifi = 0
+                                val waitingWifiSongs = mutableListOf<Song>()
                                 var insufficient = 0
                                 playlist?.songs?.forEach { s ->
                                     runCatching { container.downloadRepository.enqueueDownload(s) }.onSuccess { outcome ->
                                         when (outcome) {
                                             DownloadEnqueueOutcome.QUEUED -> queued++
-                                            DownloadEnqueueOutcome.WAITING_FOR_WIFI -> waitingWifi++
+                                            DownloadEnqueueOutcome.WAITING_FOR_WIFI -> waitingWifiSongs.add(s)
                                             DownloadEnqueueOutcome.INSUFFICIENT_STORAGE -> insufficient++
                                             else -> Unit
                                         }
                                     }
                                 }
+                                if (waitingWifiSongs.isNotEmpty()) {
+                                    cellularConfirmSongs = waitingWifiSongs
+                                }
                                 val msg = when {
                                     insufficient > 0 -> "Not enough device storage for $insufficient track(s)"
-                                    waitingWifi > 0 && queued == 0 -> "Waiting for Wi-Fi to start downloads"
+                                    waitingWifiSongs.isNotEmpty() && queued == 0 -> null
                                     queued > 0 -> "Queued $queued track(s) for download"
                                     else -> "All tracks already downloaded"
                                 }
-                                snackbarHostState.showSnackbar(msg)
+                                if (msg != null) {
+                                    snackbarHostState.showSnackbar(msg)
+                                }
                             }
                         },
                         isUserPlaylist = userOwned != null,
@@ -985,14 +993,19 @@ fun MelodiaAppRoot(container: AppContainer) {
                     } else {
                         runCatching { container.downloadRepository.enqueueDownload(song) }
                             .onSuccess { outcome ->
-                                val msg = when (outcome) {
-                                    DownloadEnqueueOutcome.QUEUED -> "Downloading \"${song.title}\""
-                                    DownloadEnqueueOutcome.WAITING_FOR_WIFI -> "Waiting for Wi-Fi (Wi-Fi only enabled in Settings)"
-                                    DownloadEnqueueOutcome.INSUFFICIENT_STORAGE -> "Not enough device storage for download"
-                                    DownloadEnqueueOutcome.ALREADY_DOWNLOADED -> "Already downloaded"
-                                    DownloadEnqueueOutcome.GUEST_BLOCKED -> "Sign in to download songs for offline playback"
+                                when (outcome) {
+                                    DownloadEnqueueOutcome.QUEUED ->
+                                        snackbarHostState.showSnackbar("Downloading \"${song.title}\"")
+                                    DownloadEnqueueOutcome.WAITING_FOR_WIFI -> {
+                                        cellularConfirmSongs = listOf(song)
+                                    }
+                                    DownloadEnqueueOutcome.INSUFFICIENT_STORAGE ->
+                                        snackbarHostState.showSnackbar("Not enough device storage for download")
+                                    DownloadEnqueueOutcome.ALREADY_DOWNLOADED ->
+                                        snackbarHostState.showSnackbar("Already downloaded")
+                                    DownloadEnqueueOutcome.GUEST_BLOCKED ->
+                                        snackbarHostState.showSnackbar("Sign in to download songs for offline playback")
                                 }
-                                snackbarHostState.showSnackbar(msg)
                             }
                             .onFailure { snackbarHostState.showSnackbar(it.message ?: "Download failed") }
                     }
@@ -1225,6 +1238,57 @@ fun MelodiaAppRoot(container: AppContainer) {
             dismissButton = {
                 OutlinedButton(onClick = { container.playerRepository.dismissGuestPreviewNotice() }) {
                     Text("Later")
+                }
+            }
+        )
+    }
+
+    if (cellularConfirmSongs.isNotEmpty()) {
+        val pendingSongs = cellularConfirmSongs
+        val trackSummary = if (pendingSongs.size == 1) {
+            "\"${pendingSongs.first().title}\""
+        } else {
+            "${pendingSongs.size} tracks"
+        }
+        AlertDialog(
+            onDismissRequest = { cellularConfirmSongs = emptyList() },
+            title = { Text("Wi-Fi Only Enabled") },
+            text = {
+                Text(
+                    "Wi-Fi Only downloads is enabled in Settings and no unmetered Wi-Fi connection is available. Download $trackSummary over mobile data now, or wait for Wi-Fi?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        cellularConfirmSongs = emptyList()
+                        scope.launch {
+                            var queued = 0
+                            pendingSongs.forEach { song ->
+                                runCatching {
+                                    container.downloadRepository.enqueueDownload(song, allowCellularOnce = true)
+                                }.onSuccess { outcome ->
+                                    if (outcome == DownloadEnqueueOutcome.QUEUED) queued++
+                                }
+                            }
+                            if (queued > 0) {
+                                val msg = if (queued == 1 && pendingSongs.size == 1) {
+                                    "Downloading \"${pendingSongs.first().title}\" via mobile data"
+                                } else {
+                                    "Downloading $queued track(s) via mobile data"
+                                }
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
+                ) {
+                    Text("Download via Mobile Data")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { cellularConfirmSongs = emptyList() }) {
+                    Text("Wait for Wi-Fi")
                 }
             }
         )

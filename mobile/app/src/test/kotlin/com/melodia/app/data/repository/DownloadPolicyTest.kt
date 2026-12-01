@@ -4,6 +4,7 @@ import androidx.work.NetworkType
 import com.melodia.app.data.local.downloads.DownloadGuardPolicy
 import com.melodia.app.data.local.downloads.DownloadedSongRecord
 import com.melodia.app.data.local.downloads.LocalDownloadStore
+import com.melodia.app.data.local.downloads.PausedDownloadRecord
 import com.melodia.app.domain.repository.DownloadEnqueueOutcome
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -220,5 +221,117 @@ class DownloadPolicyTest {
         assertFalse(encFile.exists())
         assertFalse(partFile.exists())
         assertFalse(indexFile.exists())
+    }
+
+    @Test
+    fun determineEnqueueOutcome_allowsCellularWhenOverrideTrue() {
+        val okFree = 500L * 1024L * 1024L
+        assertEquals(
+            DownloadEnqueueOutcome.QUEUED,
+            DownloadGuardPolicy.determineEnqueueOutcome(
+                isAuthenticated = true,
+                isGuest = false,
+                alreadyDownloaded = false,
+                freeBytes = okFree,
+                isWifiOnly = true,
+                isOnUnmeteredNetwork = false,
+                allowCellularOnce = true
+            )
+        )
+    }
+
+    @Test
+    fun shouldAppendRangeResponse_returnsTrueOnlyFor206WithExistingBytes() {
+        assertTrue(DownloadGuardPolicy.shouldAppendRangeResponse(206, 1024L))
+        assertFalse(DownloadGuardPolicy.shouldAppendRangeResponse(200, 1024L))
+        assertFalse(DownloadGuardPolicy.shouldAppendRangeResponse(206, 0L))
+    }
+
+    @Test
+    fun pausedDownloadRecord_persistsAndClearsWithoutDeletingRawPartUntilDeleted() = runTest {
+        val dir = tempFolder.newFolder("melodia_paused")
+        val store1 = LocalDownloadStore(dir)
+        val rawPart = File(store1.downloadsDir(), "s_20.raw.part").apply { writeBytes(byteArrayOf(10, 20, 30, 40)) }
+        val encFile = File(store1.downloadsDir(), "s_20.enc").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+        val paused = PausedDownloadRecord(
+            songId = "s_20",
+            title = "Paused Track",
+            artist = "Artist",
+            coverUrl = "https://example.com/cover.jpg",
+            rawPartPath = rawPart.absolutePath,
+            downloadedBytes = 4L,
+            totalBytes = 100L
+        )
+        store1.savePausedTask(paused)
+
+        // Survives reload
+        val store2 = LocalDownloadStore(dir)
+        val loadedPaused = store2.getPausedTasks()
+        assertEquals(1, loadedPaused.size)
+        assertEquals("s_20", loadedPaused.first().songId)
+        assertEquals(4L, loadedPaused.first().downloadedBytes)
+        assertTrue(rawPart.exists())
+
+        // Clearing paused metadata does NOT delete .raw.part
+        store2.removePausedTask("s_20")
+        assertTrue(store2.getPausedTasks().isEmpty())
+        assertTrue(rawPart.exists())
+
+        // Re-save paused and encrypted record, then deleteRecord removes both .enc and .raw.part
+        store2.savePausedTask(paused)
+        store2.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_20",
+                title = "Paused Track",
+                artist = "Artist",
+                artistId = "a_20",
+                album = "Album",
+                albumId = "al_20",
+                durationSec = 180,
+                audioUrl = "https://example.com/audio.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = encFile.absolutePath,
+                sizeBytes = 3L,
+                downloadedAtEpochMs = 1700000000000L
+            )
+        )
+        store2.deleteRecord("s_20")
+
+        assertTrue(store2.getAllRecords().isEmpty())
+        assertTrue(store2.getPausedTasks().isEmpty())
+        assertFalse(encFile.exists())
+        assertFalse(rawPart.exists())
+    }
+
+    @Test
+    fun clearAll_deletesPausedMetadataAndResetsPausedFlow() = runTest {
+        val dir = tempFolder.newFolder("melodia_clear_paused")
+        val store = LocalDownloadStore(dir)
+        val rawPart = File(store.downloadsDir(), "s_21.raw.part").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+        store.savePausedTask(
+            PausedDownloadRecord(
+                songId = "s_21",
+                title = "Track 21",
+                artist = "Artist",
+                coverUrl = "",
+                rawPartPath = rawPart.absolutePath,
+                downloadedBytes = 3L,
+                totalBytes = 50L
+            )
+        )
+        val pausedIndex = File(dir, "downloads_paused.json")
+        assertTrue(pausedIndex.exists())
+
+        store.clearAll()
+
+        assertTrue(store.getPausedTasks().isEmpty())
+        assertTrue(store.pausedRecordsFlow.first().isEmpty())
+        assertFalse(rawPart.exists())
+        assertFalse(pausedIndex.exists())
     }
 }

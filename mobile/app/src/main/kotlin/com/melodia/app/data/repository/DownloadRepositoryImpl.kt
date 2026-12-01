@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.melodia.app.data.local.downloads.DownloadGuardPolicy
 import com.melodia.app.data.local.downloads.LocalDownloadStore
+import com.melodia.app.data.local.downloads.PausedDownloadRecord
 import com.melodia.app.data.local.preferences.SettingsDataStore
 import com.melodia.app.domain.model.DownloadStatus
 import com.melodia.app.domain.model.DownloadTask
@@ -55,9 +56,10 @@ class DownloadRepositoryImpl(
     override fun getActiveTasks(): Flow<List<DownloadTask>> =
         combine(
             workManager.getWorkInfosByTagFlow(DOWNLOAD_TAG),
-            pendingMetadata
-        ) { workInfos, metadataMap ->
-            workInfos.mapNotNull { info ->
+            pendingMetadata,
+            localDownloadStore.pausedRecordsFlow
+        ) { workInfos, metadataMap, pausedRecords ->
+            val workTasks = workInfos.mapNotNull { info ->
                 if (info.state == WorkInfo.State.SUCCEEDED || info.state == WorkInfo.State.CANCELLED) {
                     return@mapNotNull null
                 }
@@ -86,9 +88,26 @@ class DownloadRepositoryImpl(
                     status = status
                 )
             }
+            val activeIds = workTasks.mapTo(mutableSetOf()) { it.songId }
+            val pausedTasks = pausedRecords
+                .filterNot { it.songId in activeIds }
+                .map { paused ->
+                    DownloadTask(
+                        songId = paused.songId,
+                        title = paused.title,
+                        artist = paused.artist,
+                        coverUrl = paused.coverUrl,
+                        totalBytes = paused.totalBytes.coerceAtLeast(1L),
+                        downloadedBytes = paused.downloadedBytes,
+                        speedBytesPerSec = 0L,
+                        status = DownloadStatus.PAUSED
+                    )
+                }
+            workTasks + pausedTasks
         }
 
-    override suspend fun enqueueDownload(song: Song): DownloadEnqueueOutcome {
+    override suspend fun enqueueDownload(song: Song, allowCellularOnce: Boolean): DownloadEnqueueOutcome {
+        localDownloadStore.clearDeletedMark(song.id)
         val user = authRepository.getCurrentUser().firstOrNull()
         val alreadyDownloaded = localDownloadStore.getLocalFilePath(song.id) != null
         val freeBytes = readFreeBytes()
@@ -101,17 +120,19 @@ class DownloadRepositoryImpl(
             alreadyDownloaded = alreadyDownloaded,
             freeBytes = freeBytes,
             isWifiOnly = wifiOnly,
-            isOnUnmeteredNetwork = isUnmetered
+            isOnUnmeteredNetwork = isUnmetered,
+            allowCellularOnce = allowCellularOnce
         )
 
         if (outcome != DownloadEnqueueOutcome.QUEUED && outcome != DownloadEnqueueOutcome.WAITING_FOR_WIFI) {
             return outcome
         }
 
+        localDownloadStore.removePausedTask(song.id)
         pendingMetadata.value = pendingMetadata.value + (song.id to song)
 
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(DownloadGuardPolicy.requiredNetworkType(wifiOnly))
+            .setRequiredNetworkType(DownloadGuardPolicy.requiredNetworkType(wifiOnly, allowCellularOnce))
             .build()
 
         val inputData = workDataOf(
@@ -147,6 +168,42 @@ class DownloadRepositoryImpl(
     }
 
     override suspend fun pauseDownload(songId: String) {
+        val existingWork = runCatching {
+            workManager.getWorkInfosForUniqueWorkFlow("download_$songId").firstOrNull()
+        }.getOrNull()?.firstOrNull()
+        val meta = pendingMetadata.value[songId]
+        val rawPartFile = localDownloadStore.rawPartFile(songId)
+        val existingPaused = localDownloadStore.getPausedTasks().find { it.songId == songId }
+
+        val progressBytes = existingWork?.progress?.getLong(DownloadWorker.KEY_PROGRESS_BYTES, 0L) ?: 0L
+        val partBytes = if (rawPartFile.exists()) rawPartFile.length() else 0L
+        val downloadedBytes = maxOf(progressBytes, partBytes, existingPaused?.downloadedBytes ?: 0L)
+        val totalBytes = maxOf(
+            existingWork?.progress?.getLong(DownloadWorker.KEY_TOTAL_BYTES, 0L) ?: 0L,
+            existingPaused?.totalBytes ?: 0L,
+            downloadedBytes
+        )
+        val title = existingWork?.progress?.getString(DownloadWorker.KEY_TITLE)
+            ?: meta?.title
+            ?: existingPaused?.title
+            ?: songId
+        val artist = existingWork?.progress?.getString(DownloadWorker.KEY_ARTIST)
+            ?: meta?.artist
+            ?: existingPaused?.artist
+            ?: ""
+        val coverUrl = meta?.coverUrl ?: existingPaused?.coverUrl.orEmpty()
+
+        localDownloadStore.savePausedTask(
+            PausedDownloadRecord(
+                songId = songId,
+                title = title,
+                artist = artist,
+                coverUrl = coverUrl,
+                rawPartPath = rawPartFile.absolutePath,
+                downloadedBytes = downloadedBytes,
+                totalBytes = totalBytes
+            )
+        )
         workManager.cancelUniqueWork("download_$songId")
     }
 
@@ -154,11 +211,13 @@ class DownloadRepositoryImpl(
         val song = pendingMetadata.value[songId]
             ?: catalogRepository.getSongById(songId).firstOrNull()
             ?: return
-        enqueueDownload(song)
+        enqueueDownload(song, allowCellularOnce = false)
     }
 
     override suspend fun deleteDownload(songId: String) {
+        localDownloadStore.markDeleted(songId)
         workManager.cancelUniqueWork("download_$songId")
+        pendingMetadata.value = pendingMetadata.value - songId
         localDownloadStore.deleteRecord(songId)
     }
 
