@@ -7,10 +7,17 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+
+interface RecentSearchLocalStore {
+    fun observeRecentSearches(scopeKey: String): Flow<List<String>>
+    suspend fun saveRecentSearch(scopeKey: String, term: String)
+    suspend fun clearRecentSearches(scopeKey: String)
+}
 
 private val Context.dataStore by preferencesDataStore(name = "melodia_settings")
 
-class SettingsDataStore(private val context: Context) {
+class SettingsDataStore(private val context: Context) : RecentSearchLocalStore {
 
     companion object {
         val KEY_THEME = stringPreferencesKey("theme_mode")
@@ -69,4 +76,49 @@ class SettingsDataStore(private val context: Context) {
             preferences[KEY_TEXT_SCALING] = enabled
         }
     }
+
+    override fun observeRecentSearches(scopeKey: String): Flow<List<String>> {
+        val key = recentSearchKey(scopeKey)
+        return context.dataStore.data.map { preferences ->
+            decodeTerms(preferences[key])
+        }
+    }
+
+    override suspend fun saveRecentSearch(scopeKey: String, term: String) {
+        val clean = term.trim().take(100)
+        if (clean.length < 2) return
+        val key = recentSearchKey(scopeKey)
+        context.dataStore.edit { preferences ->
+            val current = decodeTerms(preferences[key])
+            val updated = (listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) })
+                .take(8)
+            preferences[key] = encodeTerms(updated)
+        }
+    }
+
+    override suspend fun clearRecentSearches(scopeKey: String) {
+        val key = recentSearchKey(scopeKey)
+        context.dataStore.edit { preferences ->
+            preferences.remove(key)
+        }
+    }
+
+    private fun recentSearchKey(scopeKey: String) =
+        stringPreferencesKey("recent_searches_${scopeKey.ifBlank { "guest" }}")
+
+    private fun decodeTerms(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i).trim()
+                    if (value.isNotEmpty()) add(value)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeTerms(terms: List<String>): String =
+        JSONArray(terms).toString()
 }

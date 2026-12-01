@@ -1,5 +1,6 @@
 package com.melodia.app.data.repository
 
+import com.melodia.app.data.local.preferences.RecentSearchLocalStore
 import com.melodia.app.data.remote.firebase.CatalogDataSource
 import com.melodia.app.data.remote.firebase.FirestoreCatalogDataSource
 import com.melodia.app.domain.model.Album
@@ -24,7 +25,8 @@ import kotlinx.coroutines.flow.map
 class CatalogRepositoryImpl(
     private val catalogDataSource: CatalogDataSource = FirestoreCatalogDataSource(),
     private val authRepository: AuthRepository,
-    private val downloadedSongIdsFlow: Flow<Set<String>> = flowOf(emptySet())
+    private val downloadedSongIdsFlow: Flow<Set<String>> = flowOf(emptySet()),
+    private val localRecentSearchStore: RecentSearchLocalStore? = null
 ) : CatalogRepository {
 
     private val favoriteIdsFlow: Flow<Set<String>> = authRepository.getCurrentUser()
@@ -41,8 +43,20 @@ class CatalogRepositoryImpl(
 
     private val recentSearchesFlow: Flow<List<String>> = authRepository.getCurrentUser()
         .flatMapLatest { user ->
-            if (user == null || user.isGuest) flowOf(emptyList())
-            else catalogDataSource.observeRecentSearches(user.id)
+            val scopeKey = if (user == null || user.isGuest) "guest" else user.id
+            val localFlow = localRecentSearchStore?.observeRecentSearches(scopeKey) ?: flowOf(emptyList())
+            val remoteFlow = if (user == null || user.isGuest) {
+                flowOf(emptyList())
+            } else {
+                catalogDataSource.observeRecentSearches(user.id)
+            }
+            combine(localFlow, remoteFlow) { local, remote ->
+                (local + remote)
+                    .map { it.trim() }
+                    .filter { it.length >= 2 }
+                    .distinctBy { it.lowercase() }
+                    .take(8)
+            }
         }
 
     private val genresFlow: Flow<List<Genre>> = catalogDataSource.observeGenres()
@@ -234,17 +248,23 @@ class CatalogRepositoryImpl(
     override fun getRecentSearches(): Flow<List<String>> = recentSearchesFlow
 
     override suspend fun saveRecentSearch(term: String) {
-        val user = authRepository.getCurrentUser().firstOrNull() ?: return
-        if (user.isGuest) return
         val clean = term.trim().take(100)
         if (clean.length < 2) return
-        catalogDataSource.saveRecentSearch(user.id, clean)
+        val user = authRepository.getCurrentUser().firstOrNull()
+        val scopeKey = if (user == null || user.isGuest) "guest" else user.id
+        localRecentSearchStore?.saveRecentSearch(scopeKey, clean)
+        if (user != null && !user.isGuest) {
+            runCatching { catalogDataSource.saveRecentSearch(user.id, clean) }
+        }
     }
 
     override suspend fun clearRecentSearches() {
-        val user = authRepository.getCurrentUser().firstOrNull() ?: return
-        if (user.isGuest) return
-        catalogDataSource.clearRecentSearches(user.id)
+        val user = authRepository.getCurrentUser().firstOrNull()
+        val scopeKey = if (user == null || user.isGuest) "guest" else user.id
+        localRecentSearchStore?.clearRecentSearches(scopeKey)
+        if (user != null && !user.isGuest) {
+            runCatching { catalogDataSource.clearRecentSearches(user.id) }
+        }
     }
 
     override fun getListeningHistory(): Flow<List<Song>> = historyFlow

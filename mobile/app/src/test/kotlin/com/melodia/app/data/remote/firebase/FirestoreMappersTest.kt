@@ -1,7 +1,9 @@
 package com.melodia.app.data.remote.firebase
 
 import com.melodia.app.domain.model.Album
+import com.melodia.app.domain.model.GroupedSongCredit
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.model.SongCredit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -241,5 +243,79 @@ class FirestoreMappersTest {
         )
         assertEquals(listOf("a_01"), legacy.artistIds)
         assertEquals(listOf("Aurora Waves"), legacy.artists)
+    }
+
+    @Test
+    fun songFromMapAndSongToMap_mapCreditsWithOptionalArtistId() {
+        val song = FirestoreMappers.songFromMap(
+            id = "s_cred",
+            data = mapOf(
+                "title" to "Credited Track",
+                "audioUrl" to "https://res.cloudinary.com/demo/video/upload/cred.mp3",
+                "credits" to listOf(
+                    mapOf("name" to "  Sơn Tùng M-TP ", "role" to " Composer ", "artistId" to "art_mtp"),
+                    mapOf("name" to "Producer X", "role" to ""),
+                    mapOf("name" to "   ", "role" to "Lyricist")
+                )
+            )
+        )
+
+        assertEquals(
+            listOf(
+                SongCredit(name = "Sơn Tùng M-TP", role = "Composer", artistId = "art_mtp"),
+                SongCredit(name = "Producer X", role = "Contributor", artistId = null)
+            ),
+            song.credits
+        )
+
+        val mappedBack = FirestoreMappers.songToMap(song)["credits"] as List<*>
+        assertEquals(2, mappedBack.size)
+        assertEquals(
+            mapOf("name" to "Sơn Tùng M-TP", "role" to "Composer", "artistId" to "art_mtp"),
+            mappedBack[0]
+        )
+        assertEquals(
+            mapOf("name" to "Producer X", "role" to "Contributor"),
+            mappedBack[1]
+        )
+    }
+
+    @Test
+    fun songGroupedCredits_mergesMultipleRolesPerContributorPreservingOrderAndArtistId() {
+        val song = Song(
+            id = "s_multi_role",
+            title = "COME MY WAY",
+            artist = "Sơn Tùng M-TP, Tyga",
+            artistId = "art_mtp",
+            album = "Single",
+            albumId = "alb_single",
+            durationSec = 195,
+            audioUrl = "https://res.cloudinary.com/demo/video/upload/cmw.mp3",
+            coverUrl = "",
+            credits = listOf(
+                SongCredit(name = "Sơn Tùng M-TP", role = "Composer", artistId = null),
+                SongCredit(name = "Long Halo", role = "Arranger", artistId = null),
+                SongCredit(name = "sơn tùng m-tp", role = "Lyricist", artistId = "art_mtp"),
+                SongCredit(name = "Sơn Tùng M-TP", role = "Composer", artistId = "art_mtp"),
+                SongCredit(name = "Sơn Tùng M-TP", role = "Producer", artistId = null)
+            )
+        )
+
+        assertEquals(
+            listOf(
+                GroupedSongCredit(
+                    name = "Sơn Tùng M-TP",
+                    roles = listOf("Composer", "Lyricist", "Producer"),
+                    artistId = "art_mtp"
+                ),
+                GroupedSongCredit(
+                    name = "Long Halo",
+                    roles = listOf("Arranger"),
+                    artistId = null
+                )
+            ),
+            song.groupedCredits
+        )
+        assertEquals("Composer • Lyricist • Producer", song.groupedCredits[0].rolesFormatted)
     }
 }

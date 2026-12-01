@@ -92,6 +92,7 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenLyrics: () -> Unit,
+    onOpenCredits: () -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     playingContextLabel: String = "",
     modifier: Modifier = Modifier
@@ -107,6 +108,7 @@ fun NowPlayingScreen(
     val lyricsPreview = remember(parsedLyrics, displayPosition) {
         buildLyricsPreview(parsedLyrics, displayPosition)
     }
+    val groupedCredits = remember(song.credits) { song.groupedCredits }
 
     val currentSeconds = (displayPosition / 1000).toInt()
     val remainingSeconds = ((totalDuration - displayPosition) / 1000).toInt().coerceAtLeast(0)
@@ -416,6 +418,67 @@ fun NowPlayingScreen(
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (groupedCredits.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenCredits() },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.song_credits),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = CyanAccent
+                                )
+                            )
+                            Text(
+                                text = stringResource(R.string.view_all),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = NeonViolet
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        groupedCredits.take(4).forEachIndexed { idx, credit ->
+                            if (idx > 0) Spacer(modifier = Modifier.height(10.dp))
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = credit.name,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = credit.rolesFormatted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (groupedCredits.size > 4) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "+${groupedCredits.size - 4} more",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

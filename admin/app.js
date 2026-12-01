@@ -20,12 +20,15 @@ const state = {
   songArtistIds: [],
   songGenreIds: [],
   songPlaylistIds: [],
+  songCredits: [],
   batchEditArtistIds: [],
   batchEditGenreIds: [],
   userFormArtistId: "",
   editing: { songId: null, artistId: null, genreId: null, albumId: null, playlistId: null, userId: null },
   pickerContext: null, // { mode, multi, items, selectedIds: Set, extra }
-  assignContext: null // { type: 'artist'|'genre'|'album'|'playlist', targetId, targetLabel, checkedIds: Set }
+  assignContext: null, // { type: 'artist'|'genre'|'album'|'playlist', targetId, targetLabel, checkedIds: Set }
+  jsonPatchContext: null, // { type, docId }
+  exportJsonContext: null // { type }
 };
 
 const savedCfg = localStorage.getItem("melodia_fb_cfg");
@@ -409,7 +412,156 @@ function renderSongPickersUI() {
     },
     "No playlists selected"
   );
+
+  renderSongCreditsUI();
 }
+
+function normalizeSongCredits(rawCredits, artistById, artistByName, labelPrefix = "Credits") {
+  if (rawCredits === undefined || rawCredits === null) return [];
+
+  let entries = [];
+  if (Array.isArray(rawCredits)) {
+    entries = rawCredits;
+  } else if (typeof rawCredits === "object") {
+    const roleGroupMap = [
+      ["composers", "Composer"],
+      ["writers", "Written by"],
+      ["lyricists", "Lyricist"],
+      ["producers", "Producer"],
+      ["arrangers", "Arranger"]
+    ];
+    roleGroupMap.forEach(([key, defaultRole]) => {
+      if (Array.isArray(rawCredits[key])) {
+        rawCredits[key].forEach((entry) => {
+          if (typeof entry === "string") {
+            entries.push({ name: entry, role: defaultRole });
+          } else if (entry && typeof entry === "object") {
+            entries.push({ ...entry, role: entry.role || defaultRole });
+          }
+        });
+      }
+    });
+  } else {
+    throw new Error(`${labelPrefix} must be an array of { name, role } objects.`);
+  }
+
+  const normalized = [];
+  const seen = new Set();
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry || typeof entry !== "object") {
+      throw new Error(`${labelPrefix} item #${i + 1} must be an object with name and role.`);
+    }
+    const name = String(entry.name || "").trim();
+    const role = String(entry.role || "").trim() || "Contributor";
+    if (!name || name.length > 200) {
+      throw new Error(`${labelPrefix} item #${i + 1} requires name (1..200 chars).`);
+    }
+    if (role.length > 100) {
+      throw new Error(`${labelPrefix} item #${i + 1} role must be <= 100 chars.`);
+    }
+
+    const rawArtistId = entry.artistId ? String(entry.artistId).trim() : "";
+    const resolvedArtistId = (rawArtistId && artistById.has(rawArtistId))
+      ? rawArtistId
+      : (rawArtistId || artistByName.get(name.toLowerCase())?.id || "");
+    const finalArtistId = resolvedArtistId.slice(0, 100);
+
+    const dedupeKey = `${name.toLowerCase()}|${role.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const creditObj = { name, role };
+    if (finalArtistId) creditObj.artistId = finalArtistId;
+    normalized.push(creditObj);
+  }
+
+  if (normalized.length > 30) {
+    throw new Error(`${labelPrefix} cannot exceed 30 items.`);
+  }
+  return normalized;
+}
+
+function renderSongCreditsUI() {
+  const container = document.getElementById("songCreditsList");
+  if (!container) return;
+  container.innerHTML = "";
+  if (state.songCredits.length === 0) {
+    const empty = document.createElement("span");
+    empty.className = "pill";
+    empty.textContent = "No credits added";
+    container.appendChild(empty);
+    return;
+  }
+
+  state.songCredits.forEach((credit, idx) => {
+    const row = document.createElement("div");
+    row.className = "credit-row";
+
+    const nameInput = document.createElement("input");
+    nameInput.placeholder = "Contributor name (e.g. Sơn Tùng M-TP)";
+    nameInput.value = credit.name || "";
+    nameInput.oninput = () => {
+      state.songCredits[idx].name = nameInput.value;
+    };
+
+    const roleInput = document.createElement("input");
+    roleInput.placeholder = "Role (e.g. Composer, Producer)";
+    roleInput.setAttribute("list", "creditRoleSuggestions");
+    roleInput.value = credit.role || "";
+    roleInput.oninput = () => {
+      state.songCredits[idx].role = roleInput.value;
+    };
+
+    const artistSelect = document.createElement("select");
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = "-- No Linked Artist --";
+    artistSelect.appendChild(noneOpt);
+    state.artists.forEach((a) => {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = `${a.name} (${a.id})`;
+      artistSelect.appendChild(opt);
+    });
+    artistSelect.value = credit.artistId || "";
+    artistSelect.onchange = () => {
+      state.songCredits[idx].artistId = artistSelect.value;
+      if (artistSelect.value && !nameInput.value.trim()) {
+        const matched = state.artists.find((a) => a.id === artistSelect.value);
+        if (matched) {
+          state.songCredits[idx].name = matched.name;
+          nameInput.value = matched.name;
+        }
+      }
+    };
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "danger sm";
+    removeBtn.textContent = "×";
+    removeBtn.title = "Remove credit";
+    removeBtn.onclick = () => {
+      state.songCredits.splice(idx, 1);
+      renderSongCreditsUI();
+    };
+
+    row.appendChild(nameInput);
+    row.appendChild(roleInput);
+    row.appendChild(artistSelect);
+    row.appendChild(removeBtn);
+    container.appendChild(row);
+  });
+}
+
+window.addSongCreditRow = (name = "", role = "", artistId = "") => {
+  if (state.songCredits.length >= 30) {
+    showToast("Tối đa 30 credits cho mỗi bài hát.", "warn");
+    return;
+  }
+  state.songCredits.push({ name, role, artistId });
+  renderSongCreditsUI();
+};
 
 function updateAlbumArtistBadge() {
   const artistId = document.getElementById("albumArtistId").value.trim();
@@ -564,6 +716,10 @@ function buildSongPayloadFromForm(isUpdate) {
   const isLossless = document.getElementById("songIsLossless").checked;
   const genreIds = [...state.songGenreIds].slice(0, 20);
   const genres = resolveGenreNames(genreIds);
+  const artistById = new Map(state.artists.map((a) => [a.id, a.name]));
+  const artistByName = new Map(state.artists.map((a) => [(a.name || "").toLowerCase(), a]));
+  const nonEmptyCreditRows = state.songCredits.filter((c) => String(c.name || "").trim() || String(c.role || "").trim());
+  const credits = normalizeSongCredits(nonEmptyCreditRows, artistById, artistByName, "Song Credits");
 
   if (!title || artistIds.length === 0 || !artist || durationSec <= 0 || !/^https?:\/\//.test(audioUrl)) {
     throw new Error("Provide valid title, at least one artist, duration > 0, and http(s) audio URL.");
@@ -586,6 +742,7 @@ function buildSongPayloadFromForm(isUpdate) {
     isLossless,
     bitrateKbps,
     lyrics,
+    credits,
     genreIds,
     genres,
     releaseDate: parsedRelease ? Timestamp.fromDate(parsedRelease) : null,
@@ -646,6 +803,13 @@ window.editSong = (songId) => {
   state.songArtistIds = resolveSongArtistInfo(s).artistIds;
   state.songGenreIds = resolveSongGenreInfo(s).genreIds;
   state.songPlaylistIds = state.playlists.filter((p) => Array.isArray(p.songIds) && p.songIds.includes(s.id)).map((p) => p.id);
+  state.songCredits = Array.isArray(s.credits)
+    ? s.credits.map((c) => ({
+        name: String(c?.name || ""),
+        role: String(c?.role || ""),
+        artistId: String(c?.artistId || "")
+      }))
+    : [];
   renderSongPickersUI();
   window.switchTab("songs");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -665,6 +829,7 @@ window.resetSongForm = () => {
   state.songArtistIds = [];
   state.songGenreIds = [];
   state.songPlaylistIds = [];
+  state.songCredits = [];
   renderSongPickersUI();
 };
 
@@ -696,21 +861,27 @@ window.fillSampleBatchSongs = () => {
   document.getElementById("batchSongsJson").value = JSON.stringify([
     {
       title: "Sample Track 1",
-      artist: "Aurora Waves",
+      artists: ["Aurora Waves", "Neon Pulse"],
       album: "Neon Odyssey",
       durationSec: 195,
       audioUrl: "https://res.cloudinary.com/demo/video/upload/sample1.mp3",
       coverUrl: "",
       isLossless: false,
       bitrateKbps: 320,
-      releaseDate: "2026-11-29T12:00:00Z"
+      genres: ["Synthwave"],
+      releaseDate: "2026-11-29T12:00:00Z",
+      credits: [
+        { name: "Aurora Waves", role: "Composer" },
+        { name: "Neon Pulse", role: "Producer" }
+      ]
     },
     {
       title: "Sample Track 2",
-      artist: "Aurora Waves",
+      artists: ["Aurora Waves"],
       album: "Neon Odyssey",
       durationSec: 215,
-      audioUrl: "https://res.cloudinary.com/demo/video/upload/sample2.mp3"
+      audioUrl: "https://res.cloudinary.com/demo/video/upload/sample2.mp3",
+      genres: ["Lo-Fi Chill"]
     }
   ], null, 2);
 };
@@ -774,6 +945,7 @@ window.batchCreateSongs = async () => {
         ...resolvedIds.map((gid) => genreById.get(gid)).filter(Boolean),
         ...rawNames.map((s) => s.trim()).filter(Boolean)
       ])].slice(0, 20);
+      const credits = normalizeSongCredits(item.credits, artistById, artistByName, `Item #${idx + 1} credits`);
 
       resolvedIds.forEach((gid) => {
         if (!genreAdditions.has(gid)) genreAdditions.set(gid, []);
@@ -794,6 +966,7 @@ window.batchCreateSongs = async () => {
         isLossless: Boolean(item.isLossless),
         bitrateKbps: Number.isInteger(item.bitrateKbps) ? item.bitrateKbps : 320,
         lyrics: item.lyrics ? String(item.lyrics) : null,
+        credits,
         playCount: Number.isInteger(item.playCount) ? item.playCount : 0,
         genreIds: resolvedIds,
         genres: resolvedNames,
@@ -870,12 +1043,14 @@ function renderSongsTable() {
     const actTd = document.createElement("td");
     actTd.className = "actions-cell";
     actTd.appendChild(makeBtn("Edit", "ghost sm", () => window.editSong(s.id)));
+    actTd.appendChild(makeBtn("JSON", "warning sm", () => window.openJsonPatchModal("songs", s.id)));
     actTd.appendChild(makeBtn("Delete", "danger sm", () => window.deleteSong(s.id)));
     tr.appendChild(actTd);
 
     tbody.appendChild(tr);
   });
 }
+window.renderSongsTable = renderSongsTable;
 
 window.toggleSelectAllSongs = (checked) => {
   state.selectedSongIds = checked ? new Set(state.songs.map((s) => s.id)) : new Set();
@@ -1218,6 +1393,7 @@ function renderArtistsTable() {
     act.className = "actions-cell";
     act.appendChild(makeBtn("Assign Songs", "secondary sm", () => openAssignModal("artist", a.id, a.name)));
     act.appendChild(makeBtn("Edit", "ghost sm", () => window.editArtist(a.id)));
+    act.appendChild(makeBtn("JSON", "warning sm", () => window.openJsonPatchModal("artists", a.id)));
     act.appendChild(makeBtn("Delete", "danger sm", () => window.deleteArtist(a.id)));
     tr.appendChild(act);
     tbody.appendChild(tr);
@@ -1334,6 +1510,7 @@ function renderGenresTable() {
     act.className = "actions-cell";
     act.appendChild(makeBtn("Assign Songs", "secondary sm", () => openAssignModal("genre", g.id, g.name)));
     act.appendChild(makeBtn("Edit", "ghost sm", () => window.editGenre(g.id)));
+    act.appendChild(makeBtn("JSON", "warning sm", () => window.openJsonPatchModal("genres", g.id)));
     act.appendChild(makeBtn("Delete", "danger sm", () => window.deleteGenre(g.id)));
     tr.appendChild(act);
     tbody.appendChild(tr);
@@ -1447,6 +1624,7 @@ function renderAlbumsTable() {
     act.className = "actions-cell";
     act.appendChild(makeBtn("Assign Songs", "secondary sm", () => openAssignModal("album", a.id, a.title)));
     act.appendChild(makeBtn("Edit", "ghost sm", () => window.editAlbum(a.id)));
+    act.appendChild(makeBtn("JSON", "warning sm", () => window.openJsonPatchModal("albums", a.id)));
     act.appendChild(makeBtn("Delete", "danger sm", () => window.deleteAlbum(a.id)));
     tr.appendChild(act);
     tbody.appendChild(tr);
@@ -1546,6 +1724,7 @@ function renderPlaylistsTable() {
     act.className = "actions-cell";
     act.appendChild(makeBtn("Assign Songs", "secondary sm", () => openAssignModal("playlist", p.id, p.name)));
     act.appendChild(makeBtn("Edit", "ghost sm", () => window.editPlaylist(p.id)));
+    act.appendChild(makeBtn("JSON", "warning sm", () => window.openJsonPatchModal("playlists", p.id)));
     act.appendChild(makeBtn("Delete", "danger sm", () => window.deletePlaylist(p.id)));
     tr.appendChild(act);
     tbody.appendChild(tr);
@@ -1761,19 +1940,602 @@ window.saveAssignModal = async () => {
 
 // ==================== BATCH JSON & COPY HELPERS (ALL COLLECTIONS) ====================
 const BATCH_ENTITY_CONFIG = {
-  songs: { textareaId: "batchSongsJson", statusId: "batchSongStatus" },
-  artists: { textareaId: "batchArtistsJson", statusId: "batchArtistsStatus" },
-  genres: { textareaId: "batchGenresJson", statusId: "batchGenresStatus" },
-  albums: { textareaId: "batchAlbumsJson", statusId: "batchAlbumsStatus" },
-  playlists: { textareaId: "batchPlaylistsJson", statusId: "batchPlaylistsStatus" },
-  users: { textareaId: "batchUsersJson", statusId: "batchUsersStatus" }
+  songs: {
+    textareaId: "batchSongsJson",
+    statusId: "batchSongStatus",
+    collection: "songs",
+    stateKey: "songs",
+    label: "Song",
+    updatableFields: [
+      "title", "artist", "artistId", "artistIds", "artists", "album", "albumId",
+      "durationSec", "audioUrl", "coverUrl", "isLossless", "bitrateKbps",
+      "lyrics", "playCount", "releaseDate", "genreIds", "genres", "credits", "ownerUid"
+    ]
+  },
+  artists: {
+    textareaId: "batchArtistsJson",
+    statusId: "batchArtistsStatus",
+    collection: "artists",
+    stateKey: "artists",
+    label: "Artist",
+    updatableFields: [
+      "name", "bio", "imageUrl", "monthlyListeners",
+      "monthlyListenersCount", "monthlyListenersMonth", "isVerified"
+    ]
+  },
+  genres: {
+    textareaId: "batchGenresJson",
+    statusId: "batchGenresStatus",
+    collection: "genres",
+    stateKey: "genres",
+    label: "Genre",
+    updatableFields: ["name", "description", "coverUrl", "songIds"]
+  },
+  albums: {
+    textareaId: "batchAlbumsJson",
+    statusId: "batchAlbumsStatus",
+    collection: "albums",
+    stateKey: "albums",
+    label: "Album",
+    updatableFields: [
+      "title", "artist", "artistId", "coverUrl",
+      "releaseYear", "trackCount", "durationSec", "recordLabel"
+    ]
+  },
+  playlists: {
+    textareaId: "batchPlaylistsJson",
+    statusId: "batchPlaylistsStatus",
+    collection: "curatedPlaylists",
+    stateKey: "playlists",
+    label: "Playlist",
+    updatableFields: [
+      "name", "description", "coverUrl", "creatorName",
+      "isPublic", "isCollaborative", "isAutoSync", "songIds"
+    ]
+  },
+  users: {
+    textareaId: "batchUsersJson",
+    statusId: "batchUsersStatus",
+    collection: "users",
+    stateKey: "users",
+    label: "User",
+    updatableFields: [
+      "displayName", "avatarUrl", "preferredGenres", "status",
+      "role", "artistId", "artistRequestStatus", "requestedArtistName"
+    ]
+  }
 };
 
-function serializeForExport(type) {
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function buildPartialEntityPatch(type, docId, rawItem, context, labelPrefix) {
+  const cfg = BATCH_ENTITY_CONFIG[type];
+  if (!cfg) throw new Error(`Unsupported entity type: ${type}`);
+  if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+    throw new Error(`${labelPrefix}: payload must be a JSON object.`);
+  }
+  const existing = state[cfg.stateKey].find((x) => x.id === docId);
+  if (!existing) {
+    throw new Error(`${labelPrefix}: document "${docId}" not found in ${cfg.collection}.`);
+  }
+
+  const allowedSet = new Set(cfg.updatableFields);
+  const ignoredMeta = new Set(["id", "uid", "createdAt", "updatedAt"]);
+  const unknownKeys = Object.keys(rawItem).filter((k) => {
+    if (allowedSet.has(k) || ignoredMeta.has(k)) return false;
+    if (type === "users" && k === "email") return false;
+    return true;
+  });
+  if (unknownKeys.length > 0) {
+    throw new Error(`${labelPrefix}: unsupported field(s): ${unknownKeys.join(", ")}.`);
+  }
+
+  const patch = {};
+  const postSyncOps = [];
+
   if (type === "songs") {
-    return state.songs.map((s) => {
+    if (hasOwn(rawItem, "title")) {
+      const title = String(rawItem.title || "").trim();
+      if (!title || title.length > 200) throw new Error(`${labelPrefix}: title must be 1..200 chars.`);
+      patch.title = title;
+    }
+
+    const touchesArtist = ["artist", "artistId", "artistIds", "artists"].some((k) => hasOwn(rawItem, k));
+    if (touchesArtist) {
+      const rawArtistIds = hasOwn(rawItem, "artistIds")
+        ? (Array.isArray(rawItem.artistIds) ? rawItem.artistIds.map((x) => String(x).trim()).filter(Boolean) : [])
+        : (hasOwn(rawItem, "artistId")
+          ? (rawItem.artistId ? [String(rawItem.artistId).trim()] : [])
+          : (hasOwn(rawItem, "artists") || hasOwn(rawItem, "artist") ? [] : resolveSongArtistInfo(existing).artistIds));
+      const rawArtistNames = hasOwn(rawItem, "artists")
+        ? (Array.isArray(rawItem.artists) ? rawItem.artists.map((x) => String(x).trim()).filter(Boolean) : [])
+        : (hasOwn(rawItem, "artist")
+          ? String(rawItem.artist || "").split(",").map((x) => x.trim()).filter(Boolean)
+          : []);
+      const resolvedArtistIds = [...new Set([
+        ...rawArtistIds.filter((aid) => context.artistById.has(aid)),
+        ...rawArtistNames.map((an) => context.artistByName.get(an.toLowerCase())?.id).filter(Boolean),
+        ...rawArtistIds
+      ])].slice(0, 20);
+      const resolvedArtistNames = [...new Set([
+        ...resolvedArtistIds.map((aid) => context.artistById.get(aid)).filter(Boolean),
+        ...rawArtistNames
+      ])].slice(0, 20);
+      const artist = resolvedArtistNames.join(", ").slice(0, 200);
+      const primaryArtistId = String(
+        (hasOwn(rawItem, "artistId") ? rawItem.artistId : "") ||
+        resolvedArtistIds[0] ||
+        (artist ? slug(artist, "art") : "")
+      ).trim().slice(0, 100);
+      if (!artist) throw new Error(`${labelPrefix}: artist/artists cannot be empty.`);
+      patch.artist = artist;
+      patch.artistId = primaryArtistId;
+      patch.artistIds = resolvedArtistIds;
+      patch.artists = resolvedArtistNames;
+    }
+
+    if (hasOwn(rawItem, "album")) {
+      const album = String(rawItem.album || "Single").trim() || "Single";
+      if (album.length > 200) throw new Error(`${labelPrefix}: album must be <= 200 chars.`);
+      patch.album = album;
+      if (!hasOwn(rawItem, "albumId")) {
+        const matchedAlbum = state.albums.find((a) => (a.title || "").toLowerCase() === album.toLowerCase());
+        patch.albumId = String(matchedAlbum?.id || slug(album, "alb")).slice(0, 100);
+      }
+    }
+    if (hasOwn(rawItem, "albumId")) {
+      const albumId = String(rawItem.albumId || "").trim();
+      if (albumId.length > 100) throw new Error(`${labelPrefix}: albumId must be <= 100 chars.`);
+      patch.albumId = albumId;
+    }
+    if (hasOwn(rawItem, "durationSec")) {
+      const durationSec = parseInt(rawItem.durationSec, 10);
+      if (!Number.isInteger(durationSec) || durationSec < 0 || durationSec > 86400) {
+        throw new Error(`${labelPrefix}: durationSec must be integer 0..86400.`);
+      }
+      patch.durationSec = durationSec;
+    }
+    if (hasOwn(rawItem, "audioUrl")) {
+      const audioUrl = String(rawItem.audioUrl || "").trim();
+      if (!/^https?:\/\//.test(audioUrl) || audioUrl.length > 2048) {
+        throw new Error(`${labelPrefix}: audioUrl must be valid http(s) URL.`);
+      }
+      patch.audioUrl = audioUrl;
+    }
+    if (hasOwn(rawItem, "coverUrl")) {
+      const coverUrl = String(rawItem.coverUrl || "").trim();
+      if (coverUrl && (!/^https?:\/\//.test(coverUrl) || coverUrl.length > 2048)) {
+        throw new Error(`${labelPrefix}: coverUrl must be empty or valid http(s) URL.`);
+      }
+      patch.coverUrl = coverUrl;
+    }
+    if (hasOwn(rawItem, "isLossless")) {
+      if (typeof rawItem.isLossless !== "boolean") throw new Error(`${labelPrefix}: isLossless must be boolean.`);
+      patch.isLossless = rawItem.isLossless;
+    }
+    if (hasOwn(rawItem, "bitrateKbps")) {
+      const bitrate = parseInt(rawItem.bitrateKbps, 10);
+      if (!Number.isInteger(bitrate) || bitrate < 0 || bitrate > 10000) {
+        throw new Error(`${labelPrefix}: bitrateKbps must be integer 0..10000.`);
+      }
+      patch.bitrateKbps = bitrate;
+    }
+    if (hasOwn(rawItem, "playCount")) {
+      const playCount = parseInt(rawItem.playCount, 10);
+      if (!Number.isInteger(playCount) || playCount < 0) {
+        throw new Error(`${labelPrefix}: playCount must be integer >= 0.`);
+      }
+      patch.playCount = playCount;
+    }
+    if (hasOwn(rawItem, "lyrics")) {
+      if (rawItem.lyrics === null) {
+        patch.lyrics = null;
+      } else {
+        const lyrics = String(rawItem.lyrics);
+        if (lyrics.length > 20000) throw new Error(`${labelPrefix}: lyrics must be <= 20000 chars.`);
+        patch.lyrics = lyrics;
+      }
+    }
+    if (hasOwn(rawItem, "ownerUid")) {
+      if (rawItem.ownerUid === null) {
+        patch.ownerUid = null;
+      } else {
+        const ownerUid = String(rawItem.ownerUid).trim();
+        if (ownerUid.length > 128) throw new Error(`${labelPrefix}: ownerUid must be <= 128 chars.`);
+        patch.ownerUid = ownerUid;
+      }
+    }
+    if (hasOwn(rawItem, "releaseDate")) {
+      if (rawItem.releaseDate === null || rawItem.releaseDate === "") {
+        patch.releaseDate = null;
+      } else {
+        const d = parseDateString(rawItem.releaseDate, `${labelPrefix} releaseDate`);
+        patch.releaseDate = d ? Timestamp.fromDate(d) : null;
+      }
+    }
+    if (hasOwn(rawItem, "credits")) {
+      patch.credits = rawItem.credits === null
+        ? null
+        : normalizeSongCredits(rawItem.credits, context.artistById, context.artistByName, `${labelPrefix} credits`);
+    }
+    if (hasOwn(rawItem, "genreIds") || hasOwn(rawItem, "genres")) {
+      const rawIds = Array.isArray(rawItem.genreIds) ? rawItem.genreIds.map(String) : [];
+      const rawNames = Array.isArray(rawItem.genres) ? rawItem.genres.map(String) : [];
+      const resolvedIds = [...new Set([
+        ...rawIds.filter((gid) => context.genreById.has(gid)),
+        ...rawNames.map((gn) => context.genreByName.get(gn.toLowerCase())?.id).filter(Boolean)
+      ])].slice(0, 20);
+      const resolvedNames = [...new Set([
+        ...resolvedIds.map((gid) => context.genreById.get(gid)).filter(Boolean),
+        ...rawNames.map((s) => s.trim()).filter(Boolean)
+      ])].slice(0, 20);
+      patch.genreIds = resolvedIds;
+      patch.genres = resolvedNames;
+
+      const prevGenreSet = new Set(resolveSongGenreInfo(existing).genreIds);
+      postSyncOps.push(async () => {
+        await syncGenresCollectionForSongs([docId], new Map([[docId, prevGenreSet]]), resolvedIds);
+      });
+    }
+  } else if (type === "artists") {
+    if (hasOwn(rawItem, "name")) {
+      const name = String(rawItem.name || "").trim();
+      if (!name || name.length > 200) throw new Error(`${labelPrefix}: name must be 1..200 chars.`);
+      patch.name = name;
+    }
+    if (hasOwn(rawItem, "bio")) {
+      patch.bio = String(rawItem.bio ?? "").slice(0, 5000);
+    }
+    if (hasOwn(rawItem, "imageUrl")) {
+      const imageUrl = String(rawItem.imageUrl || "").trim();
+      if (imageUrl && (!/^https?:\/\//.test(imageUrl) || imageUrl.length > 2048)) {
+        throw new Error(`${labelPrefix}: invalid imageUrl.`);
+      }
+      patch.imageUrl = imageUrl;
+    }
+    if (hasOwn(rawItem, "monthlyListeners")) {
+      const label = String(rawItem.monthlyListeners ?? "0").slice(0, 50);
+      patch.monthlyListeners = label;
+      if (!hasOwn(rawItem, "monthlyListenersCount")) {
+        patch.monthlyListenersCount = parseMonthlyListenersCount(label);
+      }
+      if (!hasOwn(rawItem, "monthlyListenersMonth")) {
+        patch.monthlyListenersMonth = getCurrentUtcYearMonth();
+      }
+    }
+    if (hasOwn(rawItem, "monthlyListenersCount")) {
+      const count = parseInt(rawItem.monthlyListenersCount, 10);
+      if (!Number.isInteger(count) || count < 0) {
+        throw new Error(`${labelPrefix}: monthlyListenersCount must be integer >= 0.`);
+      }
+      patch.monthlyListenersCount = count;
+    }
+    if (hasOwn(rawItem, "monthlyListenersMonth")) {
+      const month = String(rawItem.monthlyListenersMonth || "").trim();
+      if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) {
+        throw new Error(`${labelPrefix}: monthlyListenersMonth must match YYYY-MM.`);
+      }
+      patch.monthlyListenersMonth = month;
+    }
+    if (hasOwn(rawItem, "isVerified")) {
+      if (typeof rawItem.isVerified !== "boolean") throw new Error(`${labelPrefix}: isVerified must be boolean.`);
+      patch.isVerified = rawItem.isVerified;
+    }
+  } else if (type === "genres") {
+    if (hasOwn(rawItem, "name")) {
+      const name = String(rawItem.name || "").trim();
+      if (!name || name.length > 100) throw new Error(`${labelPrefix}: name must be 1..100 chars.`);
+      patch.name = name;
+    }
+    if (hasOwn(rawItem, "description")) {
+      patch.description = String(rawItem.description ?? "").slice(0, 1000);
+    }
+    if (hasOwn(rawItem, "coverUrl")) {
+      const coverUrl = String(rawItem.coverUrl || "").trim();
+      if (coverUrl && (!/^https?:\/\//.test(coverUrl) || coverUrl.length > 2048)) {
+        throw new Error(`${labelPrefix}: invalid coverUrl.`);
+      }
+      patch.coverUrl = coverUrl;
+    }
+    if (hasOwn(rawItem, "songIds")) {
+      if (!Array.isArray(rawItem.songIds)) throw new Error(`${labelPrefix}: songIds must be an array.`);
+      patch.songIds = [...new Set(rawItem.songIds.map(String))].slice(0, 500);
+    }
+  } else if (type === "albums") {
+    if (hasOwn(rawItem, "title")) {
+      const title = String(rawItem.title || "").trim();
+      if (!title || title.length > 200) throw new Error(`${labelPrefix}: title must be 1..200 chars.`);
+      patch.title = title;
+    }
+    if (hasOwn(rawItem, "artist")) {
+      const artist = String(rawItem.artist || "").trim();
+      if (!artist || artist.length > 200) throw new Error(`${labelPrefix}: artist must be 1..200 chars.`);
+      patch.artist = artist;
+      if (!hasOwn(rawItem, "artistId")) {
+        const matched = state.artists.find((a) => (a.name || "").toLowerCase() === artist.toLowerCase());
+        patch.artistId = String(matched?.id || slug(artist, "art")).slice(0, 100);
+      }
+    }
+    if (hasOwn(rawItem, "artistId")) {
+      const artistId = String(rawItem.artistId || "").trim();
+      if (artistId.length > 100) throw new Error(`${labelPrefix}: artistId must be <= 100 chars.`);
+      patch.artistId = artistId;
+    }
+    if (hasOwn(rawItem, "coverUrl")) {
+      const coverUrl = String(rawItem.coverUrl || "").trim();
+      if (coverUrl && (!/^https?:\/\//.test(coverUrl) || coverUrl.length > 2048)) {
+        throw new Error(`${labelPrefix}: invalid coverUrl.`);
+      }
+      patch.coverUrl = coverUrl;
+    }
+    if (hasOwn(rawItem, "releaseYear")) {
+      const year = parseInt(rawItem.releaseYear, 10);
+      if (!Number.isInteger(year) || year < 1900 || year > 2100) {
+        throw new Error(`${labelPrefix}: releaseYear must be 1900..2100.`);
+      }
+      patch.releaseYear = year;
+    }
+    if (hasOwn(rawItem, "trackCount")) {
+      const tc = parseInt(rawItem.trackCount, 10);
+      if (!Number.isInteger(tc) || tc < 0 || tc > 1000) {
+        throw new Error(`${labelPrefix}: trackCount must be 0..1000.`);
+      }
+      patch.trackCount = tc;
+    }
+    if (hasOwn(rawItem, "durationSec")) {
+      const dur = parseInt(rawItem.durationSec, 10);
+      if (!Number.isInteger(dur) || dur < 0 || dur > 604800) {
+        throw new Error(`${labelPrefix}: durationSec must be 0..604800.`);
+      }
+      patch.durationSec = dur;
+    }
+    if (hasOwn(rawItem, "recordLabel")) {
+      patch.recordLabel = String(rawItem.recordLabel ?? "").slice(0, 200);
+    }
+  } else if (type === "playlists") {
+    if (hasOwn(rawItem, "name")) {
+      const name = String(rawItem.name || "").trim();
+      if (!name || name.length > 100) throw new Error(`${labelPrefix}: name must be 1..100 chars.`);
+      patch.name = name;
+    }
+    if (hasOwn(rawItem, "description")) {
+      patch.description = String(rawItem.description ?? "").slice(0, 1000);
+    }
+    if (hasOwn(rawItem, "coverUrl")) {
+      const coverUrl = String(rawItem.coverUrl || "").trim();
+      if (coverUrl && (!/^https?:\/\//.test(coverUrl) || coverUrl.length > 2048)) {
+        throw new Error(`${labelPrefix}: invalid coverUrl.`);
+      }
+      patch.coverUrl = coverUrl;
+    }
+    if (hasOwn(rawItem, "creatorName")) {
+      const creatorName = String(rawItem.creatorName || "").trim();
+      if (!creatorName || creatorName.length > 100) throw new Error(`${labelPrefix}: creatorName must be 1..100 chars.`);
+      patch.creatorName = creatorName;
+    }
+    if (hasOwn(rawItem, "isPublic")) {
+      if (typeof rawItem.isPublic !== "boolean") throw new Error(`${labelPrefix}: isPublic must be boolean.`);
+      patch.isPublic = rawItem.isPublic;
+    }
+    if (hasOwn(rawItem, "isCollaborative")) {
+      if (typeof rawItem.isCollaborative !== "boolean") throw new Error(`${labelPrefix}: isCollaborative must be boolean.`);
+      patch.isCollaborative = rawItem.isCollaborative;
+    }
+    if (hasOwn(rawItem, "isAutoSync")) {
+      if (typeof rawItem.isAutoSync !== "boolean") throw new Error(`${labelPrefix}: isAutoSync must be boolean.`);
+      patch.isAutoSync = rawItem.isAutoSync;
+    }
+    if (hasOwn(rawItem, "songIds")) {
+      if (!Array.isArray(rawItem.songIds)) throw new Error(`${labelPrefix}: songIds must be an array.`);
+      patch.songIds = [...new Set(rawItem.songIds.map(String))].slice(0, 500);
+    }
+  } else if (type === "users") {
+    if (hasOwn(rawItem, "email") && String(rawItem.email || "").trim() !== (existing.email || "")) {
+      throw new Error(`${labelPrefix}: email is immutable in Firestore and cannot be changed.`);
+    }
+    if (hasOwn(rawItem, "displayName")) {
+      const displayName = String(rawItem.displayName || "").trim();
+      if (!displayName || displayName.length > 100) throw new Error(`${labelPrefix}: displayName must be 1..100 chars.`);
+      patch.displayName = displayName;
+    }
+    if (hasOwn(rawItem, "avatarUrl")) {
+      if (rawItem.avatarUrl === null) {
+        patch.avatarUrl = null;
+      } else {
+        const avatarUrl = String(rawItem.avatarUrl || "").trim();
+        if (avatarUrl && (!/^https?:\/\//.test(avatarUrl) || avatarUrl.length > 2048)) {
+          throw new Error(`${labelPrefix}: invalid avatarUrl.`);
+        }
+        patch.avatarUrl = avatarUrl;
+      }
+    }
+    if (hasOwn(rawItem, "preferredGenres")) {
+      if (!Array.isArray(rawItem.preferredGenres)) throw new Error(`${labelPrefix}: preferredGenres must be an array.`);
+      patch.preferredGenres = rawItem.preferredGenres.map(String).slice(0, 30);
+    }
+    if (hasOwn(rawItem, "role")) {
+      if (!["user", "artist", "admin"].includes(rawItem.role)) {
+        throw new Error(`${labelPrefix}: role must be user | artist | admin.`);
+      }
+      patch.role = rawItem.role;
+    }
+    if (hasOwn(rawItem, "status")) {
+      if (!["active", "suspended", "deactivated"].includes(rawItem.status)) {
+        throw new Error(`${labelPrefix}: status must be active | suspended | deactivated.`);
+      }
+      patch.status = rawItem.status;
+    }
+    if (hasOwn(rawItem, "artistId")) {
+      if (rawItem.artistId === null || rawItem.artistId === "") {
+        patch.artistId = null;
+      } else {
+        const artistId = String(rawItem.artistId).trim();
+        if (artistId.length > 100) throw new Error(`${labelPrefix}: artistId must be <= 100 chars.`);
+        patch.artistId = artistId;
+      }
+    }
+    if (hasOwn(rawItem, "artistRequestStatus")) {
+      if (rawItem.artistRequestStatus !== null && !["none", "pending", "approved", "rejected"].includes(rawItem.artistRequestStatus)) {
+        throw new Error(`${labelPrefix}: invalid artistRequestStatus.`);
+      }
+      patch.artistRequestStatus = rawItem.artistRequestStatus;
+    }
+    if (hasOwn(rawItem, "requestedArtistName")) {
+      if (rawItem.requestedArtistName === null) {
+        patch.requestedArtistName = null;
+      } else {
+        const name = String(rawItem.requestedArtistName).trim();
+        if (name.length > 200) throw new Error(`${labelPrefix}: requestedArtistName must be <= 200 chars.`);
+        patch.requestedArtistName = name;
+      }
+    }
+  }
+
+  if (Object.keys(patch).length === 0) {
+    throw new Error(`${labelPrefix}: no updatable fields found in JSON.`);
+  }
+  patch.updatedAt = serverTimestamp();
+  return { docId, patch, postSyncOps };
+}
+
+async function applyJsonUpdates(type, entries, statusElementId) {
+  if (!requireDb()) return false;
+  const cfg = BATCH_ENTITY_CONFIG[type];
+  if (!cfg) return false;
+
+  const context = {
+    artistById: new Map(state.artists.map((a) => [a.id, a.name])),
+    artistByName: new Map(state.artists.map((a) => [(a.name || "").toLowerCase(), a])),
+    genreById: new Map(state.genres.map((g) => [g.id, g.name])),
+    genreByName: new Map(state.genres.map((g) => [(g.name || "").toLowerCase(), g]))
+  };
+
+  const built = entries.map(({ docId, item, label }) =>
+    buildPartialEntityPatch(type, docId, item, context, label)
+  );
+
+  const ops = built.map(({ docId, patch }) => (b) => b.update(doc(db, cfg.collection, docId), patch));
+  await commitBatches(ops);
+  for (const item of built) {
+    for (const fn of item.postSyncOps) {
+      await fn();
+    }
+  }
+  await window.refreshAllData({ rethrowOnError: true });
+  const msg = `Merged JSON update for ${built.length} ${cfg.label.toLowerCase()} document(s).`;
+  setStatus(statusElementId, msg);
+  showToast(msg);
+  return true;
+}
+
+window.batchUpdateEntities = async (type) => {
+  if (!requireDb()) return;
+  const cfg = BATCH_ENTITY_CONFIG[type];
+  if (!cfg) return;
+  try {
+    const raw = document.getElementById(cfg.textareaId).value.trim();
+    if (!raw) throw new Error("JSON input is empty.");
+    const parsed = JSON.parse(raw);
+    const items = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === "object" ? [parsed] : null);
+    if (!items || items.length === 0) {
+      throw new Error("JSON must be a non-empty array or object.");
+    }
+
+    const entries = items.map((item, idx) => {
+      const docId = String(item?.id || (type === "users" ? item?.uid : "") || "").trim();
+      if (!docId) {
+        throw new Error(`Item #${idx + 1}: missing document "id"${type === "users" ? ' (or "uid")' : ""}.`);
+      }
+      return { docId, item, label: `Item #${idx + 1}` };
+    });
+
+    await applyJsonUpdates(type, entries, cfg.statusId);
+  } catch (e) {
+    reportStatusError(cfg.statusId, "JSON update failed", e);
+  }
+};
+
+window.openJsonPatchModal = (type, docId) => {
+  const cfg = BATCH_ENTITY_CONFIG[type];
+  if (!cfg) return;
+  state.jsonPatchContext = { type, docId };
+  document.getElementById("jsonPatchModalTitle").textContent = `Update ${cfg.label} JSON (Merge): ${docId}`;
+  document.getElementById("jsonPatchModalHint").textContent =
+    `Chỉ các trường có mặt trong JSON mới được cập nhật; trường không ghi sẽ giữ nguyên. Allowed fields: ${cfg.updatableFields.join(", ")}.`;
+  document.getElementById("jsonPatchModalInput").value = "{\n  \n}";
+  setStatus("jsonPatchModalStatus", "");
+  document.getElementById("jsonPatchModalBackdrop").classList.add("open");
+};
+
+window.closeJsonPatchModal = () => {
+  state.jsonPatchContext = null;
+  document.getElementById("jsonPatchModalBackdrop").classList.remove("open");
+};
+
+window.loadCurrentFieldsIntoJsonPatchModal = () => {
+  const ctx = state.jsonPatchContext;
+  if (!ctx) return;
+  const cfg = BATCH_ENTITY_CONFIG[ctx.type];
+  const existing = state[cfg.stateKey].find((x) => x.id === ctx.docId);
+  if (!existing) return;
+
+  const snapshot = {};
+  cfg.updatableFields.forEach((field) => {
+    if (!hasOwn(existing, field)) return;
+    const val = existing[field];
+    if (field === "releaseDate") {
+      snapshot[field] = val && typeof val.toDate === "function" ? val.toDate().toISOString() : null;
+    } else {
+      snapshot[field] = val;
+    }
+  });
+  document.getElementById("jsonPatchModalInput").value = JSON.stringify(snapshot, null, 2);
+};
+
+window.applyJsonPatchModal = async () => {
+  const ctx = state.jsonPatchContext;
+  if (!ctx) return;
+  const cfg = BATCH_ENTITY_CONFIG[ctx.type];
+  try {
+    const raw = document.getElementById("jsonPatchModalInput").value.trim();
+    if (!raw) throw new Error("JSON input is empty.");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Payload must be a single JSON object { ... }.");
+    }
+    const bodyId = String(parsed.id || (ctx.type === "users" ? parsed.uid : "") || "").trim();
+    if (bodyId && bodyId !== ctx.docId) {
+      throw new Error(`JSON id "${bodyId}" does not match target document "${ctx.docId}".`);
+    }
+    await applyJsonUpdates(ctx.type, [{ docId: ctx.docId, item: parsed, label: ctx.docId }], cfg.statusId);
+    window.closeJsonPatchModal();
+  } catch (e) {
+    reportStatusError("jsonPatchModalStatus", "JSON update failed", e);
+  }
+};
+
+function serializeCollectionForExport(type, { compact = true, filteredOnly = false } = {}) {
+  const isoOrNull = (ts) => (ts && typeof ts.toDate === "function" ? ts.toDate().toISOString() : null);
+
+  if (type === "songs") {
+    const rows = filteredOnly ? getFilteredSongsTableRows() : state.songs;
+    return rows.map((s) => {
       const artistInfo = resolveSongArtistInfo(s);
       const genreInfo = resolveSongGenreInfo(s);
+      const credits = Array.isArray(s.credits) ? s.credits : [];
+      if (compact) {
+        return {
+          id: s.id,
+          title: s.title || "",
+          artists: artistInfo.artists,
+          album: s.album || "Single",
+          genres: genreInfo.genres,
+          durationSec: s.durationSec ?? 0,
+          credits
+        };
+      }
       return {
         id: s.id,
         title: s.title || "",
@@ -1789,94 +2551,230 @@ function serializeForExport(type) {
         isLossless: Boolean(s.isLossless),
         bitrateKbps: s.bitrateKbps ?? 320,
         lyrics: s.lyrics ?? null,
+        credits,
         genreIds: genreInfo.genreIds,
         genres: genreInfo.genres,
-        releaseDate: s.releaseDate && typeof s.releaseDate.toDate === "function"
-          ? s.releaseDate.toDate().toISOString()
-          : null
+        playCount: s.playCount ?? 0,
+        releaseDate: isoOrNull(s.releaseDate)
       };
     });
   }
+
   if (type === "artists") {
-    return state.artists.map((a) => ({
-      id: a.id,
-      name: a.name || "",
-      bio: a.bio || "",
-      imageUrl: a.imageUrl || "",
-      monthlyListeners: a.monthlyListeners || "0",
-      isVerified: Boolean(a.isVerified)
-    }));
+    return state.artists.map((a) => {
+      const songCount = state.songs.filter((s) => resolveSongArtistInfo(s).artistIds.includes(a.id)).length;
+      if (compact) {
+        return {
+          id: a.id,
+          name: a.name || "",
+          monthlyListeners: a.monthlyListeners || "0",
+          isVerified: Boolean(a.isVerified),
+          songCount
+        };
+      }
+      return {
+        id: a.id,
+        name: a.name || "",
+        bio: a.bio || "",
+        imageUrl: a.imageUrl || "",
+        monthlyListeners: a.monthlyListeners || "0",
+        monthlyListenersCount: a.monthlyListenersCount ?? 0,
+        monthlyListenersMonth: a.monthlyListenersMonth || "",
+        isVerified: Boolean(a.isVerified),
+        songCount
+      };
+    });
   }
+
   if (type === "genres") {
-    return state.genres.map((g) => ({
-      id: g.id,
-      name: g.name || "",
-      description: g.description || "",
-      coverUrl: g.coverUrl || "",
-      songIds: Array.isArray(g.songIds) ? g.songIds : []
-    }));
+    return state.genres.map((g) => {
+      const linkedSongIds = [...new Set([
+        ...(Array.isArray(g.songIds) ? g.songIds : []),
+        ...state.songs.filter((s) => resolveSongGenreInfo(s).genreIds.includes(g.id)).map((s) => s.id)
+      ])];
+      if (compact) {
+        return {
+          id: g.id,
+          name: g.name || "",
+          description: g.description || "",
+          songCount: linkedSongIds.length,
+          songIds: linkedSongIds
+        };
+      }
+      return {
+        id: g.id,
+        name: g.name || "",
+        description: g.description || "",
+        coverUrl: g.coverUrl || "",
+        songCount: linkedSongIds.length,
+        songIds: Array.isArray(g.songIds) ? g.songIds : []
+      };
+    });
   }
+
   if (type === "albums") {
-    return state.albums.map((a) => ({
-      id: a.id,
-      title: a.title || "",
-      artist: a.artist || "",
-      artistId: a.artistId || "",
-      coverUrl: a.coverUrl || "",
-      releaseYear: a.releaseYear ?? 2026,
-      trackCount: a.trackCount ?? 0,
-      durationSec: a.durationSec ?? 0,
-      recordLabel: a.recordLabel || ""
-    }));
+    return state.albums.map((a) => {
+      const songCount = state.songs.filter((s) => s.albumId === a.id).length;
+      if (compact) {
+        return {
+          id: a.id,
+          title: a.title || "",
+          artist: a.artist || "",
+          releaseYear: a.releaseYear ?? 2026,
+          recordLabel: a.recordLabel || "",
+          songCount
+        };
+      }
+      return {
+        id: a.id,
+        title: a.title || "",
+        artist: a.artist || "",
+        artistId: a.artistId || "",
+        coverUrl: a.coverUrl || "",
+        releaseYear: a.releaseYear ?? 2026,
+        trackCount: a.trackCount ?? 0,
+        durationSec: a.durationSec ?? 0,
+        recordLabel: a.recordLabel || "",
+        songCount
+      };
+    });
   }
+
   if (type === "playlists") {
-    return state.playlists.map((p) => ({
-      id: p.id,
-      name: p.name || "",
-      description: p.description || "",
-      coverUrl: p.coverUrl || "",
-      creatorName: p.creatorName || "Melodia Studio",
-      isPublic: p.isPublic !== false,
-      isCollaborative: Boolean(p.isCollaborative),
-      isAutoSync: p.isAutoSync !== false,
-      songIds: Array.isArray(p.songIds) ? p.songIds : []
-    }));
+    return state.playlists.map((p) => {
+      const songIds = Array.isArray(p.songIds) ? p.songIds : [];
+      if (compact) {
+        return {
+          id: p.id,
+          name: p.name || "",
+          creatorName: p.creatorName || "Melodia Studio",
+          isPublic: p.isPublic !== false,
+          songCount: songIds.length,
+          songIds
+        };
+      }
+      return {
+        id: p.id,
+        name: p.name || "",
+        description: p.description || "",
+        coverUrl: p.coverUrl || "",
+        creatorName: p.creatorName || "Melodia Studio",
+        isPublic: p.isPublic !== false,
+        isCollaborative: Boolean(p.isCollaborative),
+        isAutoSync: p.isAutoSync !== false,
+        songCount: songIds.length,
+        songIds
+      };
+    });
   }
+
   if (type === "users") {
-    return state.users.map((u) => ({
-      id: u.id,
-      displayName: u.displayName || "",
-      email: u.email || "",
-      role: u.role || "user",
-      status: u.status || "active",
-      artistId: u.artistId || null,
-      artistRequestStatus: u.artistRequestStatus || "none",
-      requestedArtistName: u.requestedArtistName || null,
-      preferredGenres: Array.isArray(u.preferredGenres) ? u.preferredGenres : []
-    }));
+    const rows = filteredOnly ? getFilteredUsersTableRows() : state.users;
+    return rows.map((u) => {
+      if (compact) {
+        return {
+          id: u.id,
+          displayName: u.displayName || "",
+          email: u.email || "",
+          role: u.role || "user",
+          status: u.status || "active",
+          artistId: u.artistId || null,
+          artistRequestStatus: u.artistRequestStatus || "none",
+          preferredGenres: Array.isArray(u.preferredGenres) ? u.preferredGenres : []
+        };
+      }
+      return {
+        id: u.id,
+        displayName: u.displayName || "",
+        email: u.email || "",
+        role: u.role || "user",
+        status: u.status || "active",
+        avatarUrl: u.avatarUrl || "",
+        artistId: u.artistId || null,
+        artistRequestStatus: u.artistRequestStatus || "none",
+        requestedArtistName: u.requestedArtistName || null,
+        preferredGenres: Array.isArray(u.preferredGenres) ? u.preferredGenres : []
+      };
+    });
   }
+
   return [];
 }
 
-window.copyCollectionJson = async (type) => {
+window.openExportJsonModal = (type) => {
   const cfg = BATCH_ENTITY_CONFIG[type];
   if (!cfg) return;
-  const jsonText = JSON.stringify(serializeForExport(type), null, 2);
-  const textarea = document.getElementById(cfg.textareaId);
-  textarea.value = jsonText;
+  state.exportJsonContext = { type };
+
+  const supportsFilter = type === "songs" || type === "users";
+  const totalCount = state[cfg.stateKey].length;
+  const filteredCount = type === "songs"
+    ? getFilteredSongsTableRows().length
+    : (type === "users" ? getFilteredUsersTableRows().length : totalCount);
+  const hasActiveFilter = supportsFilter && filteredCount !== totalCount;
+
+  document.getElementById("exportJsonModalTitle").textContent = `Export ${cfg.collection} JSON`;
+  document.getElementById("exportJsonCompactCb").checked = true;
+  document.getElementById("exportJsonFilteredWrap").style.display = hasActiveFilter ? "inline-flex" : "none";
+  document.getElementById("exportJsonFilteredCb").checked = hasActiveFilter;
+  document.getElementById("exportJsonFilteredCount").textContent = `${filteredCount}/${totalCount}`;
+  setStatus("exportJsonModalStatus", "");
+
+  window.renderExportJsonModal();
+  document.getElementById("exportJsonModalBackdrop").classList.add("open");
+};
+
+window.renderExportJsonModal = () => {
+  const ctx = state.exportJsonContext;
+  if (!ctx) return;
+  const compact = document.getElementById("exportJsonCompactCb").checked;
+  const filteredWrapVisible = document.getElementById("exportJsonFilteredWrap").style.display !== "none";
+  const filteredOnly = filteredWrapVisible && document.getElementById("exportJsonFilteredCb").checked;
+
+  const data = serializeCollectionForExport(ctx.type, { compact, filteredOnly });
+  document.getElementById("exportJsonOutput").value = JSON.stringify(data, null, 2);
+  setStatus("exportJsonModalStatus", `Ready: ${data.length} item(s)${compact ? " (Compact AI mode)" : " (Full mode)"}.`);
+};
+
+window.closeExportJsonModal = () => {
+  state.exportJsonContext = null;
+  document.getElementById("exportJsonModalBackdrop").classList.remove("open");
+};
+
+window.copyExportJson = async () => {
+  const textarea = document.getElementById("exportJsonOutput");
+  const jsonText = textarea.value;
   textarea.focus();
   textarea.select();
-
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(jsonText);
-      setStatus(cfg.statusId, `Copied ${type} JSON (${serializeForExport(type).length} items) to clipboard.`);
+      setStatus("exportJsonModalStatus", "Copied JSON to clipboard.");
+      showToast("Copied JSON to clipboard.");
       return;
     }
   } catch (_) {
-    // Fallback already populated and selected textarea
+    // Fallback already selected textarea
   }
-  setStatus(cfg.statusId, `Loaded ${type} JSON into box — press Ctrl+C to copy.`);
+  setStatus("exportJsonModalStatus", "Selected JSON — press Ctrl+C to copy.");
+};
+
+window.downloadExportJson = () => {
+  const ctx = state.exportJsonContext;
+  if (!ctx) return;
+  const cfg = BATCH_ENTITY_CONFIG[ctx.type];
+  const compact = document.getElementById("exportJsonCompactCb").checked;
+  const jsonText = document.getElementById("exportJsonOutput").value;
+  const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `melodia_${cfg.collection}_${compact ? "compact" : "full"}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Downloaded ${a.download}`);
 };
 
 window.fillSampleBatchEntity = (type) => {
@@ -2519,10 +3417,10 @@ window.batchCreateUsers = async () => {
   }
 };
 
-window.renderUsersTable = () => {
+function getFilteredUsersTableRows() {
   const q = (document.getElementById("usersSearchInput")?.value || "").trim().toLowerCase();
   const filter = document.getElementById("usersRoleFilter")?.value || "";
-  const filtered = state.users.filter((u) => {
+  return state.users.filter((u) => {
     if (filter === "pending" && u.artistRequestStatus !== "pending") return false;
     if (filter && filter !== "pending" && (u.role || "user") !== filter) return false;
     if (!q) return true;
@@ -2531,6 +3429,10 @@ window.renderUsersTable = () => {
       (u.requestedArtistName || "").toLowerCase().includes(q) ||
       (u.artistId || "").toLowerCase().includes(q);
   });
+}
+
+window.renderUsersTable = () => {
+  const filtered = getFilteredUsersTableRows();
 
   document.getElementById("usersCount").textContent = `${filtered.length}/${state.users.length}`;
   const tbody = document.getElementById("usersBody");
@@ -2574,6 +3476,7 @@ window.renderUsersTable = () => {
     const act = document.createElement("td");
     act.className = "actions-cell";
     act.appendChild(makeBtn("Edit", "ghost sm", () => window.editUser(u.id)));
+    act.appendChild(makeBtn("JSON", "warning sm", () => window.openJsonPatchModal("users", u.id)));
     if (u.artistRequestStatus === "pending" || u.role === "user") {
       act.appendChild(makeBtn("Approve Artist", "secondary sm", () => window.approveArtistUser(u.id)));
     }

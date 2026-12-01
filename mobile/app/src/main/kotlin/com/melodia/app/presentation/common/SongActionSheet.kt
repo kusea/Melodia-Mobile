@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -56,7 +57,8 @@ fun SongActionSheet(
     onDownload: (Song) -> Unit,
     onOpenSleepTimer: () -> Unit,
     onViewArtist: (String) -> Unit,
-    onViewAlbum: (String) -> Unit
+    onViewAlbum: (String) -> Unit,
+    onViewCredits: (Song) -> Unit = {}
 ) {
     if (song == null) return
 
@@ -166,6 +168,15 @@ fun SongActionSheet(
                 onClick = {
                     onViewArtist(song.artistId.ifBlank { song.artist })
                     onDismiss()
+                }
+            )
+
+            ActionRowItem(
+                icon = Icons.Default.Info,
+                title = stringResource(R.string.action_view_credits),
+                onClick = {
+                    onDismiss()
+                    onViewCredits(song)
                 }
             )
 

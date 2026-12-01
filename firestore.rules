@@ -27,6 +27,7 @@ service cloud.firestore {
     //   - releaseDate: timestamp | null (optional)
     //   - genreIds: list (optional, <= 20 items)
     //   - genres: list (optional, <= 20 items)
+    //   - credits: list | null (optional, <= 30 items of { name, role, artistId? })
     //   - ownerUid: string | null (optional, 0..128 chars, immutable if set)
     //   - createdAt: timestamp (optional, immutable if set)
     //   - updatedAt: timestamp (optional)
@@ -239,6 +240,12 @@ service cloud.firestore {
       return !(field in data) || isValidList(data[field], maxSize);
     }
 
+    function isValidNullableList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidList(data[field], maxSize);
+    }
+
     function isValidOptionalTimestamp(data, field) {
       return !(field in data) || data[field] is timestamp;
     }
@@ -279,7 +286,7 @@ service cloud.firestore {
           'title', 'artist', 'artistId', 'artistIds', 'artists', 'album',
           'albumId', 'durationSec', 'audioUrl', 'coverUrl', 'isLossless',
           'bitrateKbps', 'lyrics', 'playCount', 'releaseDate',
-          'genreIds', 'genres', 'ownerUid', 'createdAt', 'updatedAt'
+          'genreIds', 'genres', 'credits', 'ownerUid', 'createdAt', 'updatedAt'
         ]) &&
         isStringWithLength(data.title, 1, 200) &&
         isStringWithLength(data.artist, 1, 200) &&
@@ -298,6 +305,8 @@ service cloud.firestore {
         isValidNullableTimestamp(data, 'releaseDate') &&
         isValidOptionalList(data, 'genreIds', 20) &&
         isValidOptionalList(data, 'genres', 20) &&
+        isValidNullableList(data, 'credits', 30) &&
+        (!('credits' in data) || data.credits == null || data.credits.size() == 0 || data.credits[0] is map) &&
         isValidNullableString(data, 'ownerUid', 0, 128) &&
         isValidOptionalTimestamp(data, 'createdAt') &&
         isValidOptionalTimestamp(data, 'updatedAt');

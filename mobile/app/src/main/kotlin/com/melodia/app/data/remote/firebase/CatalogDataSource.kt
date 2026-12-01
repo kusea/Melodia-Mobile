@@ -229,9 +229,10 @@ class FirestoreCatalogDataSource(
             .set(
                 mapOf(
                     "term" to clean,
-                    "searchedAt" to FieldValue.serverTimestamp()
+                    "searchedAt" to com.google.firebase.Timestamp.now()
                 )
             )
+            .await()
     }
 
     override suspend fun clearRecentSearches(uid: String) {

@@ -6,6 +6,7 @@ import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.model.SongCredit
 import java.util.Date
 
 object FirestoreMappers {
@@ -46,6 +47,20 @@ object FirestoreMappers {
             }
         val effectiveArtist = if (artists.isNotEmpty()) artists.joinToString(", ") else rawArtist
         val effectiveArtistId = rawArtistId.ifBlank { artistIds.firstOrNull().orEmpty() }
+        val credits = (data["credits"] as? List<*>)
+            ?.mapNotNull { raw ->
+                val map = raw as? Map<*, *> ?: return@mapNotNull null
+                val name = (map["name"] as? String)?.trim().orEmpty()
+                if (name.isEmpty()) return@mapNotNull null
+                val role = (map["role"] as? String)?.trim().orEmpty().ifBlank { "Contributor" }
+                val creditArtistId = (map["artistId"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                SongCredit(
+                    name = name,
+                    role = role,
+                    artistId = creditArtistId
+                )
+            }
+            .orEmpty()
         return Song(
             id = id,
             title = data["title"] as? String ?: "Unknown Title",
@@ -66,7 +81,8 @@ object FirestoreMappers {
             genreIds = genreIds,
             genres = genres,
             artistIds = artistIds,
-            artists = artists
+            artists = artists,
+            credits = credits
         )
     }
 
@@ -87,7 +103,14 @@ object FirestoreMappers {
         "playCount" to song.playCount,
         "releaseDate" to song.releaseDateMs?.let { Timestamp(Date(it)) },
         "genreIds" to song.genreIds,
-        "genres" to song.genres
+        "genres" to song.genres,
+        "credits" to song.credits.map { credit ->
+            buildMap {
+                put("name", credit.name)
+                put("role", credit.role)
+                credit.artistId?.takeIf { it.isNotBlank() }?.let { put("artistId", it) }
+            }
+        }
     )
 
     fun genreFromMap(id: String, data: Map<String, Any?>): Genre {

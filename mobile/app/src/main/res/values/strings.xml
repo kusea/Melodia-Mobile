@@ -106,7 +106,16 @@
     <string name="action_download">Download for offline</string>
     <string name="action_view_album">View Album</string>
     <string name="action_view_artist">View Artist</string>
+    <string name="action_view_credits">View Song Credits</string>
     <string name="action_close">Close</string>
+
+    <!-- Credits -->
+    <string name="song_credits">SONG CREDITS</string>
+    <string name="song_credits_title">Song Credits</string>
+    <string name="performing_artists">Performing Artists</string>
+    <string name="credits_contributors">Written &amp; Produced By</string>
+    <string name="credits_empty">No additional credits listed for this track.</string>
+    <string name="view_all">View all</string>
 
     <!-- Auth -->
     <string name="sign_in">Sign In</string>

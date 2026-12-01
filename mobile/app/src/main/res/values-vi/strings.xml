@@ -106,7 +106,16 @@
     <string name="action_download">Tải xuống nghe ngoại tuyến</string>
     <string name="action_view_album">Xem album</string>
     <string name="action_view_artist">Xem trang nghệ sĩ</string>
+    <string name="action_view_credits">Xem thông tin sáng tác</string>
     <string name="action_close">Đóng</string>
+
+    <!-- Credits -->
+    <string name="song_credits">THÔNG TIN SÁNG TÁC</string>
+    <string name="song_credits_title">Thông tin sáng tác</string>
+    <string name="performing_artists">Nghệ sĩ thể hiện</string>
+    <string name="credits_contributors">Sáng tác &amp; Sản xuất</string>
+    <string name="credits_empty">Chưa có thông tin sáng tác bổ sung cho bài hát này.</string>
+    <string name="view_all">Xem tất cả</string>
 
     <!-- Auth -->
     <string name="sign_in">Đăng nhập</string>

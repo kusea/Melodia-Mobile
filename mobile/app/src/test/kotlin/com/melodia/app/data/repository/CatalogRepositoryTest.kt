@@ -1,5 +1,6 @@
 package com.melodia.app.data.repository
 
+import com.melodia.app.data.local.preferences.RecentSearchLocalStore
 import com.melodia.app.data.remote.firebase.CatalogDataSource
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
@@ -323,5 +324,40 @@ class CatalogRepositoryTest {
         authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
         catalogRepository.saveRecentSearch("Aurora")
         assertEquals(1, dataSource.saveRecentSearchCalls)
+    }
+
+    @Test
+    fun recentSearches_withLocalStore_persistsImmediatelyAndSupportsGuestAndRemote() = runTest {
+        val fakeLocal = object : RecentSearchLocalStore {
+            private val backing = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+            override fun observeRecentSearches(scopeKey: String): Flow<List<String>> =
+                MutableStateFlow(backing.value[scopeKey].orEmpty()).let {
+                    kotlinx.coroutines.flow.flow {
+                        backing.collect { emit(it[scopeKey].orEmpty()) }
+                    }
+                }
+
+            override suspend fun saveRecentSearch(scopeKey: String, term: String) {
+                val current = backing.value[scopeKey].orEmpty()
+                val next = (listOf(term) + current.filterNot { it.equals(term, ignoreCase = true) }).take(8)
+                backing.value = backing.value + (scopeKey to next)
+            }
+
+            override suspend fun clearRecentSearches(scopeKey: String) {
+                backing.value = backing.value - scopeKey
+            }
+        }
+        val repoWithLocal = CatalogRepositoryImpl(dataSource, authRepo, localRecentSearchStore = fakeLocal)
+
+        repoWithLocal.saveRecentSearch("Synthwave")
+        repoWithLocal.saveRecentSearch("Aurora Waves")
+        assertEquals(listOf("Aurora Waves", "Synthwave"), repoWithLocal.getRecentSearches().first())
+
+        authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
+        repoWithLocal.saveRecentSearch("Guest Query")
+        assertEquals(listOf("Guest Query"), repoWithLocal.getRecentSearches().first())
+
+        repoWithLocal.clearRecentSearches()
+        assertTrue(repoWithLocal.getRecentSearches().first().isEmpty())
     }
 }

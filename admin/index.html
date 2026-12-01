@@ -136,8 +136,25 @@
             <div id="songPlaylistsChips" class="picker-box"></div>
           </div>
         </div>
+        <div style="margin-top:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <label style="margin:0;">Song Credits (Đồng sáng tác / Sản xuất — Optional)</label>
+            <button type="button" class="secondary sm" onclick="addSongCreditRow()">+ Add Credit</button>
+          </div>
+          <div id="songCreditsList" class="credits-list"></div>
+          <datalist id="creditRoleSuggestions">
+            <option value="Composer"></option>
+            <option value="Songwriter"></option>
+            <option value="Lyricist"></option>
+            <option value="Producer"></option>
+            <option value="Arranger"></option>
+            <option value="Mixing &amp; Mastering"></option>
+            <option value="Vocals"></option>
+          </datalist>
+          <div class="hint">Ghi nhận nhạc sĩ, viết lời, producer, hòa âm... (tối đa 30 mục). Có thể liên kết Linked Artist nếu người đó có hồ sơ trên hệ thống.</div>
+        </div>
         <label>LRC Lyrics (optional)</label>
-        <textarea id="songLyrics" rows="3" placeholder="[00:00.00]Line 1"></textarea>
+        <textarea id="songLyrics" rows="10" placeholder="[00:00.00]Line 1"></textarea>
         <div class="btn-row">
           <button id="songSubmitBtn" onclick="saveSong()">Publish Song</button>
           <button id="songCancelEditBtn" class="ghost" style="display:none" onclick="resetSongForm()">Cancel Edit</button>
@@ -146,19 +163,22 @@
       </div>
 
       <div class="card">
-        <h2>Batch Create Songs (Tạo nhiều bài hát cùng lúc)</h2>
-        <div class="hint">Nhập mảng JSON các bài hát (mỗi phần tử tối thiểu cần <code>title</code>, <code>artist</code>, <code>durationSec</code>, <code>audioUrl</code>).</div>
-        <textarea id="batchSongsJson" rows="6" placeholder='[{"title":"Song A","artist":"Artist 1","durationSec":200,"audioUrl":"https://...mp3"}]'></textarea>
+        <h2>Batch Create / Update Songs (Tạo hoặc cập nhật nhiều bài hát bằng JSON)</h2>
+        <div class="hint">Nhập mảng JSON (hoặc 1 object JSON khi Update). Khi bấm <b>Update by JSON (Merge)</b>, mỗi item cần có <code>id</code>; chỉ các trường xuất hiện trong JSON mới được cập nhật, các trường không ghi sẽ giữ nguyên.</div>
+        <textarea id="batchSongsJson" rows="6" placeholder='[{"title":"Song A","artists":["Aurora Waves","Neon Pulse"],"album":"Neon Odyssey","durationSec":200,"audioUrl":"https://...mp3","genres":["Synthwave"],"credits":[{"name":"Aurora Waves","role":"Composer"},{"name":"Studio X","role":"Producer"}]}]'></textarea>
         <div class="btn-row">
           <button onclick="batchCreateSongs()">Create Batch Songs</button>
+          <button class="warning" onclick="batchUpdateEntities('songs')">Update by JSON (Merge)</button>
           <button class="ghost" onclick="fillSampleBatchSongs()">Insert Sample JSON</button>
-          <button class="secondary" onclick="copyCollectionJson('songs')">Copy Current JSON</button>
         </div>
         <div id="batchSongStatus" class="status"></div>
       </div>
 
       <div class="card">
-        <h2>Songs Catalog (<span id="songsCount">0</span>)</h2>
+        <div class="card-header-row">
+          <h2>Songs Catalog (<span id="songsCount">0</span>)</h2>
+          <button type="button" class="secondary sm" onclick="openExportJsonModal('songs')">Export JSON</button>
+        </div>
         <div class="filter-bar">
           <input id="songsSearchInput" placeholder="Tìm theo tên bài, nghệ sĩ, album, thể loại..." oninput="renderSongsTable()" />
           <select id="songsGenreFilter" onchange="renderSongsTable()">
@@ -234,19 +254,22 @@
       </div>
 
       <div class="card">
-        <h2>Batch JSON — Artists (Tạo nhiều / Copy JSON)</h2>
-        <div class="hint">Nhập mảng JSON nghệ sĩ (mỗi phần tử tối thiểu cần <code>name</code>). Bấm <b>Copy Current JSON</b> để xuất danh sách hiện tại.</div>
+        <h2>Batch JSON — Artists (Tạo / Cập nhật)</h2>
+        <div class="hint">Tạo mới cần <code>name</code>. Cập nhật (<b>Update by JSON</b>) cần <code>id</code> và các trường muốn sửa — trường nào không ghi sẽ giữ nguyên.</div>
         <textarea id="batchArtistsJson" rows="5" placeholder='[{"name":"Aurora Waves","monthlyListeners":"1.2M","isVerified":true,"bio":"...","imageUrl":""}]'></textarea>
         <div class="btn-row">
           <button onclick="batchCreateEntities('artists')">Create Batch Artists</button>
+          <button class="warning" onclick="batchUpdateEntities('artists')">Update by JSON (Merge)</button>
           <button class="ghost" onclick="fillSampleBatchEntity('artists')">Insert Sample JSON</button>
-          <button class="secondary" onclick="copyCollectionJson('artists')">Copy Current JSON</button>
         </div>
         <div id="batchArtistsStatus" class="status"></div>
       </div>
 
       <div class="card">
-        <h2>Artists (<span id="artistsCount">0</span>)</h2>
+        <div class="card-header-row">
+          <h2>Artists (<span id="artistsCount">0</span>)</h2>
+          <button type="button" class="secondary sm" onclick="openExportJsonModal('artists')">Export JSON</button>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -282,19 +305,22 @@
       </div>
 
       <div class="card">
-        <h2>Batch JSON — Genres (Tạo nhiều / Copy JSON)</h2>
-        <div class="hint">Nhập mảng JSON thể loại (mỗi phần tử tối thiểu cần <code>name</code>; có thể kèm <code>description</code>, <code>coverUrl</code>, <code>songIds</code>).</div>
+        <h2>Batch JSON — Genres (Tạo / Cập nhật)</h2>
+        <div class="hint">Tạo mới cần <code>name</code>. Cập nhật (<b>Update by JSON</b>) cần <code>id</code> và các trường muốn sửa — trường nào không ghi sẽ giữ nguyên.</div>
         <textarea id="batchGenresJson" rows="5" placeholder='[{"name":"Synthwave","description":"Retro synth sounds","coverUrl":"","songIds":[]}]'></textarea>
         <div class="btn-row">
           <button onclick="batchCreateEntities('genres')">Create Batch Genres</button>
+          <button class="warning" onclick="batchUpdateEntities('genres')">Update by JSON (Merge)</button>
           <button class="ghost" onclick="fillSampleBatchEntity('genres')">Insert Sample JSON</button>
-          <button class="secondary" onclick="copyCollectionJson('genres')">Copy Current JSON</button>
         </div>
         <div id="batchGenresStatus" class="status"></div>
       </div>
 
       <div class="card">
-        <h2>Genres (<span id="genresCount">0</span>)</h2>
+        <div class="card-header-row">
+          <h2>Genres (<span id="genresCount">0</span>)</h2>
+          <button type="button" class="secondary sm" onclick="openExportJsonModal('genres')">Export JSON</button>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -351,19 +377,22 @@
       </div>
 
       <div class="card">
-        <h2>Batch JSON — Albums (Tạo nhiều / Copy JSON)</h2>
-        <div class="hint">Nhập mảng JSON album (mỗi phần tử tối thiểu cần <code>title</code>, <code>artist</code>; tùy chọn <code>artistId</code>, <code>releaseYear</code>, <code>recordLabel</code>, <code>coverUrl</code>).</div>
+        <h2>Batch JSON — Albums (Tạo / Cập nhật)</h2>
+        <div class="hint">Tạo mới cần <code>title</code>, <code>artist</code>. Cập nhật (<b>Update by JSON</b>) cần <code>id</code> và các trường muốn sửa — trường nào không ghi sẽ giữ nguyên.</div>
         <textarea id="batchAlbumsJson" rows="5" placeholder='[{"title":"Neon Odyssey","artist":"Aurora Waves","releaseYear":2026,"recordLabel":"Melodia Records","coverUrl":""}]'></textarea>
         <div class="btn-row">
           <button onclick="batchCreateEntities('albums')">Create Batch Albums</button>
+          <button class="warning" onclick="batchUpdateEntities('albums')">Update by JSON (Merge)</button>
           <button class="ghost" onclick="fillSampleBatchEntity('albums')">Insert Sample JSON</button>
-          <button class="secondary" onclick="copyCollectionJson('albums')">Copy Current JSON</button>
         </div>
         <div id="batchAlbumsStatus" class="status"></div>
       </div>
 
       <div class="card">
-        <h2>Albums (<span id="albumsCount">0</span>)</h2>
+        <div class="card-header-row">
+          <h2>Albums (<span id="albumsCount">0</span>)</h2>
+          <button type="button" class="secondary sm" onclick="openExportJsonModal('albums')">Export JSON</button>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -408,19 +437,22 @@
       </div>
 
       <div class="card">
-        <h2>Batch JSON — Playlists (Tạo nhiều / Copy JSON)</h2>
-        <div class="hint">Nhập mảng JSON playlist (mỗi phần tử tối thiểu cần <code>name</code>; tùy chọn <code>creatorName</code>, <code>description</code>, <code>coverUrl</code>, <code>isPublic</code>, <code>songIds</code>).</div>
+        <h2>Batch JSON — Playlists (Tạo / Cập nhật)</h2>
+        <div class="hint">Tạo mới cần <code>name</code>. Cập nhật (<b>Update by JSON</b>) cần <code>id</code> và các trường muốn sửa — trường nào không ghi sẽ giữ nguyên.</div>
         <textarea id="batchPlaylistsJson" rows="5" placeholder='[{"name":"Late Night Synth","creatorName":"Melodia Studio","description":"...","isPublic":true,"songIds":[]}]'></textarea>
         <div class="btn-row">
           <button onclick="batchCreateEntities('playlists')">Create Batch Playlists</button>
+          <button class="warning" onclick="batchUpdateEntities('playlists')">Update by JSON (Merge)</button>
           <button class="ghost" onclick="fillSampleBatchEntity('playlists')">Insert Sample JSON</button>
-          <button class="secondary" onclick="copyCollectionJson('playlists')">Copy Current JSON</button>
         </div>
         <div id="batchPlaylistsStatus" class="status"></div>
       </div>
 
       <div class="card">
-        <h2>Curated Playlists (<span id="playlistsCount">0</span>)</h2>
+        <div class="card-header-row">
+          <h2>Curated Playlists (<span id="playlistsCount">0</span>)</h2>
+          <button type="button" class="secondary sm" onclick="openExportJsonModal('playlists')">Export JSON</button>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -502,19 +534,22 @@
       </div>
 
       <div class="card">
-        <h2>Batch JSON — Users (Tạo nhiều / Copy JSON)</h2>
-        <div class="hint">Nhập mảng JSON users (cần <code>email</code>, <code>displayName</code>, và <code>password</code> hoặc <code>id</code>/<code>uid</code> đã có). Bấm <b>Copy Current JSON</b> để xuất danh sách users hiện tại.</div>
+        <h2>Batch JSON — Users (Tạo / Cập nhật)</h2>
+        <div class="hint">Tạo mới cần <code>email</code>, <code>displayName</code> và <code>password</code>/<code>uid</code>. Cập nhật (<b>Update by JSON</b>) cần <code>id</code>/<code>uid</code> và các trường muốn sửa — trường không ghi sẽ giữ nguyên.</div>
         <textarea id="batchUsersJson" rows="5" placeholder='[{"email":"artist1@melodia.app","password":"Password123","displayName":"Artist One","role":"artist","status":"active","requestedArtistName":"Artist One"}]'></textarea>
         <div class="btn-row">
           <button onclick="batchCreateUsers()">Create Batch Users</button>
+          <button class="warning" onclick="batchUpdateEntities('users')">Update by JSON (Merge)</button>
           <button class="ghost" onclick="fillSampleBatchEntity('users')">Insert Sample JSON</button>
-          <button class="secondary" onclick="copyCollectionJson('users')">Copy Current JSON</button>
         </div>
         <div id="batchUsersStatus" class="status"></div>
       </div>
 
       <div class="card">
-        <h2>Users &amp; Artist Approvals (<span id="usersCount">0</span>)</h2>
+        <div class="card-header-row">
+          <h2>Users &amp; Artist Approvals (<span id="usersCount">0</span>)</h2>
+          <button type="button" class="secondary sm" onclick="openExportJsonModal('users')">Export JSON</button>
+        </div>
         <div class="hint">Người dùng gửi yêu cầu từ Settings trên app sẽ hiện trạng thái <b>pending</b>. Admin duyệt sẽ tự tạo/liên kết Artist profile và cấp <code>role = "artist"</code>.</div>
         <div class="filter-bar" style="margin-top:10px;">
           <input id="usersSearchInput" placeholder="Search by email, display name, or requested artist name..." oninput="renderUsersTable()" />
@@ -638,6 +673,48 @@
       <div class="btn-row" style="justify-content:flex-end;">
         <button class="ghost" onclick="closeAssignModal()">Cancel</button>
         <button class="secondary" onclick="saveAssignModal()">Save Assignments</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== DOCUMENT JSON MERGE MODAL ==================== -->
+  <div id="jsonPatchModalBackdrop" class="modal-backdrop">
+    <div class="modal">
+      <h2 id="jsonPatchModalTitle">Update Document JSON (Merge)</h2>
+      <div class="hint" id="jsonPatchModalHint">Chỉ các trường có mặt trong JSON mới được cập nhật; trường nào không ghi sẽ giữ nguyên.</div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button type="button" class="ghost sm" onclick="loadCurrentFieldsIntoJsonPatchModal()">Load Current Fields</button>
+      </div>
+      <textarea id="jsonPatchModalInput" rows="12" style="margin-top:10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px;"></textarea>
+      <div id="jsonPatchModalStatus" class="status"></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button type="button" class="ghost" onclick="closeJsonPatchModal()">Cancel</button>
+        <button type="button" class="warning" onclick="applyJsonPatchModal()">Apply JSON Update</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== EXPORT TABLE JSON MODAL ==================== -->
+  <div id="exportJsonModalBackdrop" class="modal-backdrop">
+    <div class="modal">
+      <h2 id="exportJsonModalTitle">Export Collection JSON</h2>
+      <div class="hint" id="exportJsonModalHint">Xuất dữ liệu bảng bên dưới dạng JSON để tham khảo hoặc hỏi AI về các bài hát / thể loại liên quan.</div>
+      <div class="checkbox-row" style="margin-top:10px;">
+        <label class="checkbox-label">
+          <input id="exportJsonCompactCb" type="checkbox" checked onchange="renderExportJsonModal()" />
+          Compact for AI (gọn, bỏ URL/lyrics dài, kèm songCount)
+        </label>
+        <label id="exportJsonFilteredWrap" class="checkbox-label" style="display:none;">
+          <input id="exportJsonFilteredCb" type="checkbox" checked onchange="renderExportJsonModal()" />
+          Chỉ xuất các dòng đang lọc (<span id="exportJsonFilteredCount">0</span>)
+        </label>
+      </div>
+      <textarea id="exportJsonOutput" rows="14" readonly style="margin-top:10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;"></textarea>
+      <div id="exportJsonModalStatus" class="status"></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button type="button" class="ghost" onclick="closeExportJsonModal()">Close</button>
+        <button type="button" class="secondary" onclick="downloadExportJson()">Download .json</button>
+        <button type="button" onclick="copyExportJson()">Copy JSON</button>
       </div>
     </div>
   </div>

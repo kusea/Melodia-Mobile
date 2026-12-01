@@ -67,6 +67,7 @@ import com.melodia.app.presentation.artist.ArtistDetailScreen
 import com.melodia.app.presentation.auth.AuthScreen
 import com.melodia.app.presentation.common.MiniPlayer
 import com.melodia.app.presentation.common.SongActionSheet
+import com.melodia.app.presentation.common.SongCreditsSheet
 import com.melodia.app.presentation.downloads.DownloadsScreen
 import com.melodia.app.presentation.home.HomeScreen
 import com.melodia.app.presentation.library.FavoritesScreen
@@ -113,6 +114,7 @@ fun MelodiaAppRoot(container: AppContainer) {
 
     // Sheets & Dialogs
     var actionSheetSong by remember { mutableStateOf<Song?>(null) }
+    var creditsSheetSong by remember { mutableStateOf<Song?>(null) }
     var playlistPickerSongId by remember { mutableStateOf<String?>(null) }
     var duplicateConfirmTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showLyricsSheet by remember { mutableStateOf(false) }
@@ -776,6 +778,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                     onOpenQueue = { showQueueSheet = true },
                     onOpenSleepTimer = { showSleepTimerSheet = true },
                     onOpenLyrics = { showLyricsSheet = true },
+                    onOpenCredits = { creditsSheetSong = activeSong },
                     onArtistClick = { artistId ->
                         isNowPlayingExpanded = false
                         currentScreen = Screen.ArtistDetail(artistId)
@@ -830,7 +833,20 @@ fun MelodiaAppRoot(container: AppContainer) {
             },
             onOpenSleepTimer = { showSleepTimerSheet = true },
             onViewArtist = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
-            onViewAlbum = { albumId -> currentScreen = Screen.AlbumDetail(albumId) }
+            onViewAlbum = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
+            onViewCredits = { song -> creditsSheetSong = song }
+        )
+    }
+
+    if (creditsSheetSong != null) {
+        SongCreditsSheet(
+            song = creditsSheetSong?.let { s -> allSongs.find { it.id == s.id } ?: s },
+            onDismiss = { creditsSheetSong = null },
+            onArtistClick = { artistId ->
+                creditsSheetSong = null
+                isNowPlayingExpanded = false
+                currentScreen = Screen.ArtistDetail(artistId)
+            }
         )
     }
 

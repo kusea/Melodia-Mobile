@@ -49,7 +49,8 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             authRepository = authRepository,
             downloadedSongIdsFlow = localDownloadStore.recordsFlow.map { records ->
                 records.map { it.songId }.toSet()
-            }
+            },
+            localRecentSearchStore = settingsDataStore
         )
     }
     override val playlistRepository: PlaylistRepository by lazy {
