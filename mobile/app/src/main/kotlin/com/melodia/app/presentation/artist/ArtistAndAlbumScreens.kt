@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,11 +65,20 @@ fun ArtistDetailScreen(
     onBack: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
+    onPlayAll: () -> Unit = {},
+    onShuffleAll: () -> Unit = {},
     onToggleFollow: (String) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    if (artist == null) return
+    if (artist == null) {
+        DetailNotFoundScreen(
+            message = "Artist not found",
+            onBack = onBack,
+            modifier = modifier
+        )
+        return
+    }
 
     val isFollowing = artist.isFollowed
 
@@ -96,7 +108,7 @@ fun ArtistDetailScreen(
                         onClick = onBack,
                         modifier = Modifier
                             .padding(16.dp)
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.5f))
                             .align(Alignment.TopStart)
@@ -147,7 +159,8 @@ fun ArtistDetailScreen(
                     if (isFollowing) {
                         OutlinedButton(
                             onClick = { onToggleFollow(artist.id) },
-                            shape = RoundedCornerShape(20.dp)
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -157,12 +170,21 @@ fun ArtistDetailScreen(
                         Button(
                             onClick = { onToggleFollow(artist.id) },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
-                            shape = RoundedCornerShape(20.dp)
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Text("Follow")
                         }
                     }
                 }
+            }
+
+            item {
+                DetailPlaybackControls(
+                    enabled = artist.topSongs.isNotEmpty(),
+                    onPlayAll = onPlayAll,
+                    onShuffleAll = onShuffleAll
+                )
             }
 
             // Top Tracks Section
@@ -264,10 +286,19 @@ fun AlbumDetailScreen(
     onBack: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
+    onPlayAll: () -> Unit = {},
+    onShuffleAll: () -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    if (album == null) return
+    if (album == null) {
+        DetailNotFoundScreen(
+            message = "Album not found",
+            onBack = onBack,
+            modifier = modifier
+        )
+        return
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -295,7 +326,7 @@ fun AlbumDetailScreen(
                         onClick = onBack,
                         modifier = Modifier
                             .padding(16.dp)
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.5f))
                             .align(Alignment.TopStart)
@@ -348,6 +379,14 @@ fun AlbumDetailScreen(
             }
 
             item {
+                DetailPlaybackControls(
+                    enabled = album.songs.isNotEmpty(),
+                    onPlayAll = onPlayAll,
+                    onShuffleAll = onShuffleAll
+                )
+            }
+
+            item {
                 Text(
                     text = "SIDE A • TRACKS",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -367,6 +406,85 @@ fun AlbumDetailScreen(
                     onMoreClick = { onSongMoreClick(song) }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DetailNotFoundScreen(
+    message: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailPlaybackControls(
+    enabled: Boolean,
+    onPlayAll: () -> Unit,
+    onShuffleAll: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Button(
+            onClick = onPlayAll,
+            enabled = enabled,
+            colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+        ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Play All", fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+            onClick = onShuffleAll,
+            enabled = enabled,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+        ) {
+            Icon(Icons.Default.Shuffle, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Shuffle")
         }
     }
 }

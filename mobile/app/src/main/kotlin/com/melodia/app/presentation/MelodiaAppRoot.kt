@@ -3,6 +3,7 @@ package com.melodia.app.presentation
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -65,6 +66,8 @@ import com.melodia.app.presentation.admin.AdminScreen
 import com.melodia.app.presentation.artist.AlbumDetailScreen
 import com.melodia.app.presentation.artist.ArtistDetailScreen
 import com.melodia.app.presentation.auth.AuthScreen
+import com.melodia.app.presentation.auth.OnboardingScreen
+import com.melodia.app.presentation.auth.SplashScreen
 import com.melodia.app.presentation.common.MiniPlayer
 import com.melodia.app.presentation.common.SongActionSheet
 import com.melodia.app.presentation.common.SongCreditsSheet
@@ -85,10 +88,13 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 sealed class Screen {
+    object Splash : Screen()
+    object Onboarding : Screen()
     object Home : Screen()
     object Search : Screen()
     object Library : Screen()
     object Downloads : Screen()
+    object OfflineDownloads : Screen()
     data class PlaylistDetail(val playlistId: String) : Screen()
     data class ArtistDetail(val artistId: String) : Screen()
     data class AlbumDetail(val albumId: String) : Screen()
@@ -103,11 +109,8 @@ sealed class Screen {
 fun MelodiaAppRoot(container: AppContainer) {
     val scope = rememberCoroutineScope()
 
-    var currentScreen by remember {
-        mutableStateOf<Screen>(
-            if (container.tokenStore.userId != null) Screen.Home else Screen.Auth
-        )
-    }
+    val backStack = remember { NavigationBackStack<Screen>(Screen.Splash) }
+    val currentScreen = backStack.current
     var isNowPlayingExpanded by remember { mutableStateOf(false) }
     var authLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
@@ -183,6 +186,8 @@ fun MelodiaAppRoot(container: AppContainer) {
         initial = com.melodia.app.domain.repository.StorageInfo(0, 0, 0)
     )
     val currentUser by container.authRepository.getCurrentUser().collectAsState(initial = null)
+    val isSessionRestoring by container.authRepository.isSessionRestoring.collectAsState()
+    val onboardingCompleted by container.settingsDataStore.onboardingCompleted.collectAsState(initial = null)
     val themeMode by container.settingsDataStore.themeMode.collectAsState(initial = "DARK")
     val audioQuality by container.settingsDataStore.audioQuality.collectAsState(initial = "320 kbps")
     val isWifiOnly by container.settingsDataStore.isWifiOnly.collectAsState(initial = true)
@@ -211,16 +216,39 @@ fun MelodiaAppRoot(container: AppContainer) {
         }
     }
 
-    LaunchedEffect(currentUser) {
-        if (currentUser != null && !currentUser!!.isGuest && currentScreen == Screen.Auth && !authLoading) {
-            currentScreen = Screen.Home
+    LaunchedEffect(isSessionRestoring, onboardingCompleted, currentUser) {
+        if (isSessionRestoring || onboardingCompleted == null) return@LaunchedEffect
+        if (backStack.current == Screen.Splash) {
+            val isSignedIn = currentUser != null || container.tokenStore.userId != null
+            when {
+                onboardingCompleted == false && !isSignedIn -> backStack.replaceAll(Screen.Onboarding)
+                isSignedIn -> backStack.replaceAll(Screen.Home)
+                else -> backStack.replaceAll(Screen.Auth)
+            }
         }
     }
+
+    LaunchedEffect(currentUser) {
+        if (currentUser != null && !currentUser!!.isGuest && backStack.current == Screen.Auth && !authLoading) {
+            backStack.replaceAll(Screen.Home)
+        }
+    }
+
+    BackHandler(enabled = isNowPlayingExpanded || backStack.canPop) {
+        if (isNowPlayingExpanded) {
+            isNowPlayingExpanded = false
+        } else {
+            backStack.pop()
+        }
+    }
+
+    val isMainTab = currentScreen in listOf(Screen.Home, Screen.Search, Screen.Library, Screen.Downloads)
+    val showMiniPlayer = isMainTab || currentScreen == Screen.OfflineDownloads
 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            if (currentScreen in listOf(Screen.Home, Screen.Search, Screen.Library, Screen.Downloads)) {
+            if (showMiniPlayer) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -238,67 +266,69 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onExpandNowPlaying = { isNowPlayingExpanded = true }
                     )
 
-                    // Navigation Bar (80dp)
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 8.dp,
-                        modifier = Modifier.height(80.dp)
-                    ) {
-                        NavigationBarItem(
-                            selected = currentScreen == Screen.Home,
-                            onClick = { currentScreen = Screen.Home },
-                            icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                            label = { Text(stringResource(R.string.nav_home)) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = NeonViolet,
-                                selectedTextColor = NeonViolet,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                    if (isMainTab) {
+                        // Navigation Bar (80dp)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 8.dp,
+                            modifier = Modifier.height(80.dp)
+                        ) {
+                            NavigationBarItem(
+                                selected = currentScreen == Screen.Home,
+                                onClick = { backStack.switchRoot(Screen.Home) },
+                                icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
+                                label = { Text(stringResource(R.string.nav_home)) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = NeonViolet,
+                                    selectedTextColor = NeonViolet,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                                )
                             )
-                        )
 
-                        NavigationBarItem(
-                            selected = currentScreen == Screen.Search,
-                            onClick = { currentScreen = Screen.Search },
-                            icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                            label = { Text(stringResource(R.string.nav_search)) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = NeonViolet,
-                                selectedTextColor = NeonViolet,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                            NavigationBarItem(
+                                selected = currentScreen == Screen.Search,
+                                onClick = { backStack.switchRoot(Screen.Search) },
+                                icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                                label = { Text(stringResource(R.string.nav_search)) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = NeonViolet,
+                                    selectedTextColor = NeonViolet,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                                )
                             )
-                        )
 
-                        NavigationBarItem(
-                            selected = currentScreen == Screen.Library,
-                            onClick = { currentScreen = Screen.Library },
-                            icon = { Icon(Icons.Default.LibraryMusic, contentDescription = "Library") },
-                            label = { Text(stringResource(R.string.nav_library)) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = NeonViolet,
-                                selectedTextColor = NeonViolet,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                            NavigationBarItem(
+                                selected = currentScreen == Screen.Library,
+                                onClick = { backStack.switchRoot(Screen.Library) },
+                                icon = { Icon(Icons.Default.LibraryMusic, contentDescription = "Library") },
+                                label = { Text(stringResource(R.string.nav_library)) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = NeonViolet,
+                                    selectedTextColor = NeonViolet,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                                )
                             )
-                        )
 
-                        NavigationBarItem(
-                            selected = currentScreen == Screen.Downloads,
-                            onClick = { currentScreen = Screen.Downloads },
-                            icon = { Icon(Icons.Default.Download, contentDescription = "Downloads") },
-                            label = { Text(stringResource(R.string.nav_downloads)) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = NeonViolet,
-                                selectedTextColor = NeonViolet,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                            NavigationBarItem(
+                                selected = currentScreen == Screen.Downloads,
+                                onClick = { backStack.switchRoot(Screen.Downloads) },
+                                icon = { Icon(Icons.Default.Download, contentDescription = "Downloads") },
+                                label = { Text(stringResource(R.string.nav_downloads)) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = NeonViolet,
+                                    selectedTextColor = NeonViolet,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = NeonViolet.copy(alpha = 0.15f)
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -310,7 +340,10 @@ fun MelodiaAppRoot(container: AppContainer) {
                 .padding(paddingValues)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (isOfflineModeOnly || !isOnline) {
+                if ((isOfflineModeOnly || !isOnline) &&
+                    currentScreen != Screen.Splash &&
+                    currentScreen != Screen.Onboarding
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -335,6 +368,21 @@ fun MelodiaAppRoot(container: AppContainer) {
                         .fillMaxWidth()
                 ) {
             when (val screen = currentScreen) {
+                is Screen.Splash -> {
+                    SplashScreen()
+                }
+
+                is Screen.Onboarding -> {
+                    OnboardingScreen(
+                        onComplete = {
+                            scope.launch {
+                                container.settingsDataStore.setOnboardingCompleted(true)
+                                backStack.replaceAll(Screen.Auth)
+                            }
+                        }
+                    )
+                }
+
                 is Screen.Home -> {
                     HomeScreen(
                         quickPicks = quickPicks,
@@ -353,9 +401,9 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 playWithOfflineGuard(first, tracks)
                             }
                         },
-                        onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
-                        onPlaylistClick = { playlistId -> currentScreen = Screen.PlaylistDetail(playlistId) },
-                        onOpenSettings = { currentScreen = Screen.Settings }
+                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
+                        onPlaylistClick = { playlistId -> backStack.push(Screen.PlaylistDetail(playlistId)) },
+                        onOpenSettings = { backStack.push(Screen.Settings) }
                     )
                 }
 
@@ -365,9 +413,9 @@ fun MelodiaAppRoot(container: AppContainer) {
                             playWithOfflineGuard(song, listOf(song))
                         },
                         onSongMoreClick = { song -> actionSheetSong = song },
-                        onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
-                        onAlbumClick = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
-                        onPlaylistClick = { playlistId -> currentScreen = Screen.PlaylistDetail(playlistId) },
+                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
+                        onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
+                        onPlaylistClick = { playlistId -> backStack.push(Screen.PlaylistDetail(playlistId)) },
                         searchSongs = { q ->
                             allSongs.filter {
                                 it.title.contains(q, true) ||
@@ -412,11 +460,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                         followedArtists = popularArtists.filter { it.isFollowed },
                         albums = allAlbums,
                         downloadedSongs = downloadedSongs,
-                        onPlaylistClick = { id -> currentScreen = Screen.PlaylistDetail(id) },
-                        onLikedSongsClick = { currentScreen = Screen.Favorites },
-                        onHistoryClick = { currentScreen = Screen.History },
-                        onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
-                        onAlbumClick = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
+                        onPlaylistClick = { id -> backStack.push(Screen.PlaylistDetail(id)) },
+                        onLikedSongsClick = { backStack.push(Screen.Favorites) },
+                        onHistoryClick = { backStack.push(Screen.History) },
+                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
+                        onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
                         onDownloadedSongClick = { song -> playWithOfflineGuard(song, downloadedSongs) },
                         onSongMoreClick = { song -> actionSheetSong = song },
                         onCreatePlaylist = { name, desc, isPublic ->
@@ -454,7 +502,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                 is Screen.Favorites -> {
                     FavoritesScreen(
                         songs = favoriteSongs,
-                        onBack = { currentScreen = Screen.Library },
+                        onBack = { backStack.pop() },
                         onSongClick = { song ->
                             playWithOfflineGuard(song, favoriteSongs)
                         },
@@ -473,7 +521,8 @@ fun MelodiaAppRoot(container: AppContainer) {
                     )
                 }
 
-                is Screen.Downloads -> {
+                is Screen.Downloads, is Screen.OfflineDownloads -> {
+                    val isStandaloneOffline = screen is Screen.OfflineDownloads
                     DownloadsScreen(
                         downloadedSongs = downloadedSongs,
                         activeTasks = activeTasks,
@@ -496,7 +545,9 @@ fun MelodiaAppRoot(container: AppContainer) {
                         },
                         onRetryDownload = { songId ->
                             scope.launch { container.downloadRepository.resumeDownload(songId) }
-                        }
+                        },
+                        isStandaloneOfflineMode = isStandaloneOffline,
+                        onBackToAuth = { backStack.pop() }
                     )
                 }
 
@@ -505,7 +556,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                     val playlist = userOwned ?: curatedPlaylists.find { it.id == screen.playlistId }
                     PlaylistDetailScreen(
                         playlist = playlist,
-                        onBack = { currentScreen = Screen.Library },
+                        onBack = { backStack.pop() },
                         onSongClick = { song ->
                             playWithOfflineGuard(song, playlist?.songs ?: listOf(song))
                         },
@@ -516,8 +567,9 @@ fun MelodiaAppRoot(container: AppContainer) {
                             }
                         },
                         onShuffleAll = {
-                            playlist?.songs?.shuffled()?.firstOrNull()?.let { song ->
-                                playWithOfflineGuard(song, playlist.songs.shuffled())
+                            val shuffled = playlist?.songs?.shuffled().orEmpty()
+                            shuffled.firstOrNull()?.let { song ->
+                                playWithOfflineGuard(song, shuffled)
                             }
                         },
                         onDownloadAll = {
@@ -551,7 +603,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                         isUserPlaylist = userOwned != null,
                         onDeletePlaylist = if (userOwned != null) {
                             {
-                                currentScreen = Screen.Library
+                                backStack.pop()
                                 scope.launch {
                                     runCatching { container.playlistRepository.deletePlaylist(userOwned.id) }
                                         .onSuccess { snackbarHostState.showSnackbar("Deleted playlist") }
@@ -595,12 +647,24 @@ fun MelodiaAppRoot(container: AppContainer) {
                         }
                     ArtistDetailScreen(
                         artist = matchedArtist,
-                        onBack = { currentScreen = Screen.Home },
+                        onBack = { backStack.pop() },
                         onSongClick = { song ->
                             playWithOfflineGuard(song, matchedArtist?.topSongs ?: listOf(song))
                         },
                         onSongMoreClick = { song -> actionSheetSong = song },
-                        onAlbumClick = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
+                        onPlayAll = {
+                            val tracks = matchedArtist?.topSongs.orEmpty()
+                            tracks.firstOrNull()?.let { first ->
+                                playWithOfflineGuard(first, tracks)
+                            }
+                        },
+                        onShuffleAll = {
+                            val shuffled = matchedArtist?.topSongs?.shuffled().orEmpty()
+                            shuffled.firstOrNull()?.let { first ->
+                                playWithOfflineGuard(first, shuffled)
+                            }
+                        },
+                        onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
                         onToggleFollow = { artistId ->
                             scope.launch {
                                 if (currentUser?.isGuest != false) {
@@ -619,19 +683,31 @@ fun MelodiaAppRoot(container: AppContainer) {
                         .collectAsState(initial = allAlbums.find { it.id == screen.albumId })
                     AlbumDetailScreen(
                         album = album,
-                        onBack = { currentScreen = Screen.Home },
+                        onBack = { backStack.pop() },
                         onSongClick = { song ->
                             playWithOfflineGuard(song, album?.songs ?: listOf(song))
                         },
                         onSongMoreClick = { song -> actionSheetSong = song },
-                        onArtistClick = { artistId -> currentScreen = Screen.ArtistDetail(artistId) }
+                        onPlayAll = {
+                            val tracks = album?.songs.orEmpty()
+                            tracks.firstOrNull()?.let { first ->
+                                playWithOfflineGuard(first, tracks)
+                            }
+                        },
+                        onShuffleAll = {
+                            val shuffled = album?.songs?.shuffled().orEmpty()
+                            shuffled.firstOrNull()?.let { first ->
+                                playWithOfflineGuard(first, shuffled)
+                            }
+                        },
+                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) }
                     )
                 }
 
                 is Screen.History -> {
                     HistoryScreen(
                         songs = listeningHistory,
-                        onBack = { currentScreen = Screen.Library },
+                        onBack = { backStack.pop() },
                         onSongClick = { song ->
                             playWithOfflineGuard(song, listeningHistory)
                         },
@@ -666,7 +742,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onClearCache = {
                             runCatching { context.cacheDir.deleteRecursively() }
                         },
-                        onOpenAdmin = { currentScreen = Screen.Admin },
+                        onOpenAdmin = { backStack.push(Screen.Admin) },
                         onRequestArtistRole = { stageName ->
                             scope.launch {
                                 container.authRepository.requestArtistRole(stageName)
@@ -678,20 +754,20 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     }
                             }
                         },
-                        onBack = { currentScreen = Screen.Home },
+                        onBack = { backStack.pop() },
                         onLogout = {
                             scope.launch {
                                 container.authRepository.logout()
-                                currentScreen = Screen.Auth
+                                backStack.replaceAll(Screen.Auth)
                             }
                         },
-                        onOpenAuth = { currentScreen = Screen.Auth }
+                        onOpenAuth = { backStack.push(Screen.Auth) }
                     )
                 }
 
                 is Screen.Admin -> {
                     AdminScreen(
-                        onBack = { currentScreen = Screen.Settings },
+                        onBack = { backStack.pop() },
                         currentUser = currentUser
                     )
                 }
@@ -705,7 +781,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 val result = container.authRepository.login(email, pass)
                                 authLoading = false
                                 result.onSuccess {
-                                    currentScreen = Screen.Home
+                                    backStack.replaceAll(Screen.Home)
                                 }.onFailure { err ->
                                     authError = err.message ?: "Login failed"
                                 }
@@ -719,7 +795,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 if (result.isSuccess) {
                                     container.authRepository.savePreferredGenres(genres)
                                     authLoading = false
-                                    currentScreen = Screen.Home
+                                    backStack.replaceAll(Screen.Home)
                                 } else {
                                     authLoading = false
                                     authError = result.exceptionOrNull()?.message ?: "Registration failed"
@@ -732,13 +808,15 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 authError = null
                                 container.authRepository.loginAsGuest()
                                 authLoading = false
-                                currentScreen = Screen.Home
+                                backStack.replaceAll(Screen.Home)
                             }
                         },
                         availableGenreNames = allGenres.map { it.name },
                         isLoading = authLoading,
                         errorMessage = authError,
-                        onClearError = { authError = null }
+                        onClearError = { authError = null },
+                        isOnline = isOnline,
+                        onOpenOfflineDownloads = { backStack.push(Screen.OfflineDownloads) }
                     )
                 }
             }
@@ -781,7 +859,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                     onOpenCredits = { creditsSheetSong = activeSong },
                     onArtistClick = { artistId ->
                         isNowPlayingExpanded = false
-                        currentScreen = Screen.ArtistDetail(artistId)
+                        backStack.push(Screen.ArtistDetail(artistId))
                     }
                 )
             }
@@ -832,8 +910,8 @@ fun MelodiaAppRoot(container: AppContainer) {
                 }
             },
             onOpenSleepTimer = { showSleepTimerSheet = true },
-            onViewArtist = { artistId -> currentScreen = Screen.ArtistDetail(artistId) },
-            onViewAlbum = { albumId -> currentScreen = Screen.AlbumDetail(albumId) },
+            onViewArtist = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
+            onViewAlbum = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
             onViewCredits = { song -> creditsSheetSong = song }
         )
     }
@@ -845,7 +923,7 @@ fun MelodiaAppRoot(container: AppContainer) {
             onArtistClick = { artistId ->
                 creditsSheetSong = null
                 isNowPlayingExpanded = false
-                currentScreen = Screen.ArtistDetail(artistId)
+                backStack.push(Screen.ArtistDetail(artistId))
             }
         )
     }
@@ -897,7 +975,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                     Button(
                         onClick = {
                             playlistPickerSongId = null
-                            currentScreen = Screen.Library
+                            backStack.switchRoot(Screen.Library)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
                     ) {
@@ -986,7 +1064,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                 Button(
                     onClick = {
                         container.playerRepository.dismissGuestPreviewNotice()
-                        currentScreen = Screen.Auth
+                        backStack.replaceAll(Screen.Auth)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
                 ) {
