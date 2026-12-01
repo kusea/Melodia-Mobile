@@ -1,6 +1,8 @@
 package com.melodia.app.data.repository
 
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.RepeatMode
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -78,14 +80,57 @@ class PlayerLogicTest {
     }
 
     @Test
-    fun nextIndex_checksShuffleBeforeSequentialAndStopsAtEndWhenRepeatOff() {
-        // Sequential advances cleanly and returns null at the end when repeat & shuffle are off
-        assertEquals(1, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 0, isShuffle = false, isRepeat = false, randomPick = 2))
-        assertEquals(null, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 2, isShuffle = false, isRepeat = false, randomPick = 0))
-        // Repeat wraps from last back to 0
-        assertEquals(0, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 2, isShuffle = false, isRepeat = true, randomPick = 0))
-        // Shuffle picks another index even when not at end of queue
-        assertEquals(2, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 0, isShuffle = true, isRepeat = false, randomPick = 2))
+    fun repeatMode_cyclesOffAllOneOff() {
+        assertEquals(RepeatMode.ALL, PlaybackPolicy.nextRepeatMode(RepeatMode.OFF))
+        assertEquals(RepeatMode.ONE, PlaybackPolicy.nextRepeatMode(RepeatMode.ALL))
+        assertEquals(RepeatMode.OFF, PlaybackPolicy.nextRepeatMode(RepeatMode.ONE))
+    }
+
+    @Test
+    fun nextIndex_handlesRepeatOffAllAndOne() {
+        assertEquals(1, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 0, repeatMode = RepeatMode.OFF))
+        assertEquals(null, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 2, repeatMode = RepeatMode.OFF))
+        assertEquals(0, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 2, repeatMode = RepeatMode.ALL))
+        assertEquals(1, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 1, repeatMode = RepeatMode.ONE))
+        assertEquals(2, PlaybackPolicy.nextIndex(queueSize = 3, currentIndex = 2, repeatMode = RepeatMode.ONE))
+        assertEquals(null, PlaybackPolicy.nextIndex(queueSize = 0, currentIndex = 0, repeatMode = RepeatMode.ALL))
+    }
+
+    @Test
+    fun shufflePreservingCurrent_keepsActiveSongFirst_andIncludesAllItems() {
+        val queue = listOf(sampleSong("1"), sampleSong("2"), sampleSong("3"), sampleSong("4"))
+        val shuffled = PlaybackPolicy.shufflePreservingCurrent(queue, currentSongId = "3", random = Random(42))
+
+        assertEquals("3", shuffled.first().id)
+        assertEquals(queue.map { it.id }.toSet(), shuffled.map { it.id }.toSet())
+        assertEquals(queue.size, shuffled.size)
+
+        // When currentSongId is null or not found, still preserves all items deterministically
+        val shuffledNull = PlaybackPolicy.shufflePreservingCurrent(queue, currentSongId = null, random = Random(42))
+        assertEquals(queue.map { it.id }.toSet(), shuffledNull.map { it.id }.toSet())
+        assertEquals(queue.size, shuffledNull.size)
+    }
+
+    @Test
+    fun guestPreviewLimit_exemptsLocalEncryptedFiles_andEnforcesOnRemoteStreams() {
+        // Remote stream enforces 30s limit for guests
+        assertTrue(PlaybackPolicy.shouldEnforceGuestPreviewLimit(isGuest = true, positionMs = 30_000L, isLocalEncrypted = false))
+        assertFalse(PlaybackPolicy.canResumePlayback(isGuest = true, positionMs = 30_000L, isLocalEncrypted = false))
+        assertEquals(30_000L, PlaybackPolicy.clampSeekPosition(isGuest = true, requestedMs = 95_000L, isLocalEncrypted = false))
+
+        // Local encrypted download (.enc) is exempt from guest 30s limit
+        assertFalse(PlaybackPolicy.shouldEnforceGuestPreviewLimit(isGuest = true, positionMs = 30_000L, isLocalEncrypted = true))
+        assertFalse(PlaybackPolicy.shouldEnforceGuestPreviewLimit(isGuest = true, positionMs = 120_000L, isLocalEncrypted = true))
+        assertTrue(PlaybackPolicy.canResumePlayback(isGuest = true, positionMs = 45_000L, isLocalEncrypted = true))
+        assertEquals(95_000L, PlaybackPolicy.clampSeekPosition(isGuest = true, requestedMs = 95_000L, isLocalEncrypted = true))
+    }
+
+    @Test
+    fun retryDelayMsOrNull_returns1sThen2sThenNull() {
+        assertEquals(1000L, PlaybackPolicy.retryDelayMsOrNull(0))
+        assertEquals(2000L, PlaybackPolicy.retryDelayMsOrNull(1))
+        assertEquals(null, PlaybackPolicy.retryDelayMsOrNull(2))
+        assertEquals(null, PlaybackPolicy.retryDelayMsOrNull(5))
     }
 
     @Test

@@ -16,6 +16,7 @@ import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.AuthRepository
 import com.melodia.app.domain.repository.CatalogRepository
 import com.melodia.app.domain.repository.PlayerRepository
+import com.melodia.app.domain.repository.RepeatMode
 import com.melodia.app.service.player.PlayerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,8 +57,11 @@ class PlayerRepositoryImpl(
     private val _isShuffleEnabled = MutableStateFlow(false)
     override val isShuffleEnabled: StateFlow<Boolean> = _isShuffleEnabled.asStateFlow()
 
-    private val _isRepeatEnabled = MutableStateFlow(false)
-    override val isRepeatEnabled: StateFlow<Boolean> = _isRepeatEnabled.asStateFlow()
+    private val _repeatMode = MutableStateFlow(RepeatMode.OFF)
+    override val repeatMode: StateFlow<RepeatMode> = _repeatMode.asStateFlow()
+
+    private val _isBuffering = MutableStateFlow(false)
+    override val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
 
     private val _currentQueue = MutableStateFlow<List<Song>>(emptyList())
     override val currentQueue: StateFlow<List<Song>> = _currentQueue.asStateFlow()
@@ -71,6 +75,9 @@ class PlayerRepositoryImpl(
     private val _playbackError = MutableStateFlow<String?>(null)
     override val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
+    private var originalQueue: List<Song> = emptyList()
+    private var currentRetryCount: Int = 0
+    private var retryJob: Job? = null
     private var progressTrackingJob: Job? = null
     private var sleepTimerJob: Job? = null
     private val qualifiedPlayTracker = QualifiedPlayTracker()
@@ -86,6 +93,8 @@ class PlayerRepositoryImpl(
             {
                 runCatching { controllerFuture.get() }.onSuccess { controller ->
                     mediaController = controller
+                    controller.shuffleModeEnabled = false
+                    controller.repeatMode = mapRepeatMode(_repeatMode.value)
                     controller.addListener(object : Player.Listener {
                         override fun onIsPlayingChanged(playing: Boolean) {
                             _isPlaying.value = playing
@@ -93,22 +102,88 @@ class PlayerRepositoryImpl(
                         }
 
                         override fun onPlaybackStateChanged(playbackState: Int) {
+                            _isBuffering.value = (playbackState == Player.STATE_BUFFERING)
                             if (playbackState == Player.STATE_READY) {
                                 _durationMs.value = controller.duration.coerceAtLeast(0L)
+                                currentRetryCount = 0
                             } else if (playbackState == Player.STATE_ENDED) {
-                                if (_isRepeatEnabled.value) {
-                                    _currentSong.value?.let { qualifiedPlayTracker.startSession(it.id) }
-                                    controller.seekTo(0)
-                                    controller.play()
-                                } else {
-                                    skipToNext()
+                                _isPlaying.value = false
+                            }
+                        }
+
+                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                            val queue = _currentQueue.value
+                            val transitionedSong = mediaItem?.mediaId?.let { id ->
+                                queue.find { it.id == id }
+                            } ?: queue.getOrNull(controller.currentMediaItemIndex)
+
+                            if (transitionedSong != null) {
+                                val shouldHandle = transitionedSong.id != _currentSong.value?.id ||
+                                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                                if (shouldHandle) {
+                                    retryJob?.cancel()
+                                    retryJob = null
+                                    currentRetryCount = 0
+                                    _currentSong.value = transitionedSong
+                                    _currentPositionMs.value = controller.currentPosition.coerceAtLeast(0L)
+                                    _durationMs.value = controller.duration.coerceAtLeast(0L)
+                                    _guestPreviewReached.value = false
+                                    qualifiedPlayTracker.startSession(transitionedSong.id)
+
+                                    scope.launch(Dispatchers.IO) {
+                                        val user = authRepository.getCurrentUser().firstOrNull()
+                                        if (user != null && !user.isGuest) {
+                                            runCatching { catalogRepository.recordPlayHistory(transitionedSong.id) }
+                                        }
+                                    }
+
+                                    scope.launch {
+                                        val isGuest = authRepository.getCurrentUser().firstOrNull()?.isGuest ?: true
+                                        val isLocalEncrypted = resolveLocalEncryptedPath(transitionedSong.id) != null
+                                        if (PlaybackPolicy.shouldEnforceGuestPreviewLimit(
+                                                isGuest = isGuest,
+                                                positionMs = controller.currentPosition,
+                                                isLocalEncrypted = isLocalEncrypted
+                                            )
+                                        ) {
+                                            controller.pause()
+                                            _isPlaying.value = false
+                                            _guestPreviewReached.value = true
+                                        }
+                                    }
                                 }
                             }
                         }
 
                         override fun onPlayerError(error: PlaybackException) {
                             _isPlaying.value = false
-                            _playbackError.value = "Cannot play this song: ${error.localizedMessage ?: "Network or stream error"}"
+                            _isBuffering.value = false
+                            val delayMs = PlaybackPolicy.retryDelayMsOrNull(currentRetryCount)
+                            if (delayMs != null) {
+                                currentRetryCount++
+                                retryJob?.cancel()
+                                retryJob = scope.launch {
+                                    delay(delayMs)
+                                    val activeController = mediaController ?: return@launch
+                                    activeController.prepare()
+                                    activeController.play()
+                                }
+                            } else {
+                                retryJob?.cancel()
+                                retryJob = null
+                                currentRetryCount = 0
+                                _playbackError.value =
+                                    "Cannot play this song: ${error.localizedMessage ?: "Network or stream error"}"
+                                val queue = _currentQueue.value
+                                val nextIndex = controller.currentMediaItemIndex + 1
+                                if (nextIndex in queue.indices) {
+                                    controller.seekToDefaultPosition(nextIndex)
+                                    controller.prepare()
+                                    controller.play()
+                                } else {
+                                    controller.pause()
+                                }
+                            }
                         }
                     })
                     pendingPlayAction?.invoke()
@@ -134,16 +209,17 @@ class PlayerRepositoryImpl(
                 _currentPositionMs.value = pos
                 _durationMs.value = controller.duration.coerceAtLeast(0L)
 
+                val activeSong = _currentSong.value
+                val isLocalEncrypted = activeSong?.let { resolveLocalEncryptedPath(it.id) != null } ?: false
                 val currentUser = authRepository.getCurrentUser().firstOrNull()
                 val isGuest = currentUser?.isGuest ?: true
-                if (PlaybackPolicy.shouldEnforceGuestPreviewLimit(isGuest, pos)) {
+                if (PlaybackPolicy.shouldEnforceGuestPreviewLimit(isGuest, pos, isLocalEncrypted)) {
                     controller.pause()
                     _isPlaying.value = false
                     _guestPreviewReached.value = true
                     break
                 }
 
-                val activeSong = _currentSong.value
                 val effectiveDurationMs = controller.duration.coerceAtLeast(
                     (activeSong?.durationSec ?: 0) * 1000L
                 )
@@ -165,36 +241,49 @@ class PlayerRepositoryImpl(
     }
 
     override fun playSong(song: Song, queue: List<Song>) {
+        retryJob?.cancel()
+        retryJob = null
+        currentRetryCount = 0
+
+        val normalizedQueue = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
+        val isSameActiveQueue = normalizedQueue.isNotEmpty() &&
+            normalizedQueue.map { it.id } == _currentQueue.value.map { it.id }
+        val effectiveQueue = if (isSameActiveQueue) {
+            _currentQueue.value
+        } else {
+            originalQueue = normalizedQueue
+            if (_isShuffleEnabled.value) {
+                PlaybackPolicy.shufflePreservingCurrent(normalizedQueue, song.id)
+            } else {
+                normalizedQueue
+            }
+        }
+
         _currentSong.value = song
-        _currentQueue.value = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
+        _currentQueue.value = effectiveQueue
+        _currentPositionMs.value = 0L
         _guestPreviewReached.value = false
         _playbackError.value = null
         qualifiedPlayTracker.startSession(song.id)
 
         scope.launch(Dispatchers.IO) {
-            runCatching { catalogRepository.recordPlayHistory(song.id) }
+            val user = authRepository.getCurrentUser().firstOrNull()
+            if (user != null && !user.isGuest) {
+                runCatching { catalogRepository.recordPlayHistory(song.id) }
+            }
         }
 
         val startPlayback: () -> Unit = {
             val controller = mediaController
             if (controller != null) {
-                val resolvedUri = PlaybackPolicy.resolvePlaybackUri(song, resolveLocalEncryptedPath(song.id))
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(song.title)
-                    .setArtist(song.artist)
-                    .setAlbumTitle(song.album)
-                    .apply {
-                        if (song.coverUrl.isNotBlank()) {
-                            setArtworkUri(Uri.parse(song.coverUrl))
-                        }
-                    }
-                    .build()
-                val mediaItem = MediaItem.Builder()
-                    .setMediaId(song.id)
-                    .setUri(resolvedUri)
-                    .setMediaMetadata(metadata)
-                    .build()
-                controller.setMediaItem(mediaItem)
+                val startIndex = effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+                controller.shuffleModeEnabled = false
+                controller.repeatMode = mapRepeatMode(_repeatMode.value)
+                if (isSameActiveQueue && controller.mediaItemCount == effectiveQueue.size) {
+                    controller.seekToDefaultPosition(startIndex)
+                } else {
+                    controller.setMediaItems(effectiveQueue.map(::buildMediaItem), startIndex, 0L)
+                }
                 controller.prepare()
                 controller.play()
                 _isPlaying.value = true
@@ -218,13 +307,15 @@ class PlayerRepositoryImpl(
 
     override fun togglePlayPause() {
         val controller = mediaController ?: return
+        val activeSong = _currentSong.value
         if (controller.isPlaying) {
             controller.pause()
             _isPlaying.value = false
-        } else if (_currentSong.value != null) {
+        } else if (activeSong != null) {
             scope.launch {
                 val isGuest = authRepository.getCurrentUser().firstOrNull()?.isGuest ?: true
-                if (!PlaybackPolicy.canResumePlayback(isGuest, controller.currentPosition)) {
+                val isLocalEncrypted = resolveLocalEncryptedPath(activeSong.id) != null
+                if (!PlaybackPolicy.canResumePlayback(isGuest, controller.currentPosition, isLocalEncrypted)) {
                     _guestPreviewReached.value = true
                     _isPlaying.value = false
                 } else {
@@ -238,10 +329,11 @@ class PlayerRepositoryImpl(
     override fun seekTo(positionMs: Long) {
         scope.launch {
             val isGuest = authRepository.getCurrentUser().firstOrNull()?.isGuest ?: true
-            val clamped = PlaybackPolicy.clampSeekPosition(isGuest, positionMs)
+            val isLocalEncrypted = _currentSong.value?.let { resolveLocalEncryptedPath(it.id) != null } ?: false
+            val clamped = PlaybackPolicy.clampSeekPosition(isGuest, positionMs, isLocalEncrypted)
             mediaController?.seekTo(clamped)
             _currentPositionMs.value = clamped
-            if (isGuest && positionMs >= PlaybackPolicy.GUEST_PREVIEW_LIMIT_MS) {
+            if (PlaybackPolicy.shouldEnforceGuestPreviewLimit(isGuest, positionMs, isLocalEncrypted)) {
                 mediaController?.pause()
                 _isPlaying.value = false
                 _guestPreviewReached.value = true
@@ -253,14 +345,21 @@ class PlayerRepositoryImpl(
         val queue = _currentQueue.value
         val current = _currentSong.value ?: return
         val currentIndex = queue.indexOfFirst { it.id == current.id }
+        val effectiveMode = if (_repeatMode.value == RepeatMode.ONE) RepeatMode.OFF else _repeatMode.value
         val targetIndex = PlaybackPolicy.nextIndex(
             queueSize = queue.size,
             currentIndex = currentIndex,
-            isShuffle = _isShuffleEnabled.value,
-            isRepeat = _isRepeatEnabled.value
+            repeatMode = effectiveMode
         )
         if (targetIndex != null) {
-            playSong(queue[targetIndex], queue)
+            val controller = mediaController
+            if (controller != null && controller.mediaItemCount == queue.size) {
+                controller.seekToDefaultPosition(targetIndex)
+                controller.prepare()
+                controller.play()
+            } else {
+                playSong(queue[targetIndex], queue)
+            }
         } else {
             mediaController?.pause()
             _isPlaying.value = false
@@ -272,34 +371,148 @@ class PlayerRepositoryImpl(
         val current = _currentSong.value ?: return
         val currentIndex = queue.indexOfFirst { it.id == current.id }
         if (currentIndex > 0) {
-            playSong(queue[currentIndex - 1], queue)
+            val controller = mediaController
+            if (controller != null && controller.mediaItemCount == queue.size) {
+                controller.seekToDefaultPosition(currentIndex - 1)
+                controller.prepare()
+                controller.play()
+            } else {
+                playSong(queue[currentIndex - 1], queue)
+            }
         } else {
             seekTo(0)
         }
     }
 
     override fun toggleShuffle() {
-        _isShuffleEnabled.value = !_isShuffleEnabled.value
+        val enableShuffle = !_isShuffleEnabled.value
+        _isShuffleEnabled.value = enableShuffle
+        if (enableShuffle) {
+            originalQueue = _currentQueue.value
+            val shuffled = PlaybackPolicy.shufflePreservingCurrent(originalQueue, _currentSong.value?.id)
+            _currentQueue.value = shuffled
+            syncQueuePreservingActiveItem(shuffled)
+        } else {
+            val restored = if (originalQueue.isNotEmpty()) originalQueue else _currentQueue.value
+            _currentQueue.value = restored
+            syncQueuePreservingActiveItem(restored)
+        }
     }
 
     override fun toggleRepeat() {
-        _isRepeatEnabled.value = !_isRepeatEnabled.value
+        val next = PlaybackPolicy.nextRepeatMode(_repeatMode.value)
+        _repeatMode.value = next
+        mediaController?.repeatMode = mapRepeatMode(next)
     }
 
     override fun reorderQueue(fromIndex: Int, toIndex: Int) {
-        _currentQueue.value = PlaybackPolicy.reorderQueue(_currentQueue.value, fromIndex, toIndex)
+        val updated = PlaybackPolicy.reorderQueue(_currentQueue.value, fromIndex, toIndex)
+        if (updated != _currentQueue.value) {
+            _currentQueue.value = updated
+            if (!_isShuffleEnabled.value) {
+                originalQueue = updated
+            }
+            val controller = mediaController
+            if (controller != null &&
+                fromIndex in 0 until controller.mediaItemCount &&
+                toIndex in 0 until controller.mediaItemCount
+            ) {
+                controller.moveMediaItem(fromIndex, toIndex)
+            }
+        }
     }
 
     override fun removeFromQueue(index: Int) {
         val list = _currentQueue.value.toMutableList()
         if (index in list.indices) {
-            list.removeAt(index)
+            val removed = list.removeAt(index)
             _currentQueue.value = list
+            originalQueue = originalQueue.filterNot { it.id == removed.id }
+            val controller = mediaController
+            if (controller != null && index in 0 until controller.mediaItemCount) {
+                controller.removeMediaItem(index)
+            }
+            if (list.isEmpty()) {
+                _currentSong.value = null
+                _isPlaying.value = false
+            }
         }
     }
 
     override fun clearQueue() {
+        retryJob?.cancel()
+        retryJob = null
         _currentQueue.value = emptyList()
+        originalQueue = emptyList()
+        _currentSong.value = null
+        _isPlaying.value = false
+        _isBuffering.value = false
+        mediaController?.clearMediaItems()
+    }
+
+    private fun buildMediaItem(song: Song): MediaItem {
+        val resolvedUri = PlaybackPolicy.resolvePlaybackUri(song, resolveLocalEncryptedPath(song.id))
+        val metadata = MediaMetadata.Builder()
+            .setTitle(song.title)
+            .setArtist(song.artist)
+            .setAlbumTitle(song.album)
+            .apply {
+                if (song.coverUrl.isNotBlank()) {
+                    setArtworkUri(Uri.parse(song.coverUrl))
+                }
+            }
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(resolvedUri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    private fun mapRepeatMode(mode: RepeatMode): Int = when (mode) {
+        RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+        RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+        RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+    }
+
+    private fun syncQueuePreservingActiveItem(newQueue: List<Song>) {
+        val controller = mediaController ?: return
+        controller.shuffleModeEnabled = false
+        if (newQueue.isEmpty()) {
+            controller.clearMediaItems()
+            return
+        }
+        val activeSongId = _currentSong.value?.id
+        val currentControllerIndex = controller.currentMediaItemIndex
+        val hasMatchingActiveItem = activeSongId != null &&
+            currentControllerIndex in 0 until controller.mediaItemCount &&
+            controller.getMediaItemAt(currentControllerIndex).mediaId == activeSongId
+        val targetActiveIndex = if (activeSongId != null) {
+            newQueue.indexOfFirst { it.id == activeSongId }
+        } else {
+            -1
+        }
+
+        if (hasMatchingActiveItem && targetActiveIndex >= 0) {
+            if (currentControllerIndex + 1 < controller.mediaItemCount) {
+                controller.removeMediaItems(currentControllerIndex + 1, controller.mediaItemCount)
+            }
+            if (currentControllerIndex > 0) {
+                controller.removeMediaItems(0, currentControllerIndex)
+            }
+            val beforeItems = newQueue.subList(0, targetActiveIndex).map(::buildMediaItem)
+            val afterItems = newQueue.subList(targetActiveIndex + 1, newQueue.size).map(::buildMediaItem)
+            if (beforeItems.isNotEmpty()) {
+                controller.addMediaItems(0, beforeItems)
+            }
+            if (afterItems.isNotEmpty()) {
+                controller.addMediaItems(controller.mediaItemCount, afterItems)
+            }
+        } else {
+            val startIndex = targetActiveIndex.coerceAtLeast(0)
+            controller.setMediaItems(newQueue.map(::buildMediaItem), startIndex, 0L)
+            controller.prepare()
+        }
     }
 
     override fun setSleepTimer(minutes: Int, smoothFadeOut: Boolean) {

@@ -1,6 +1,8 @@
 package com.melodia.app.data.repository
 
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.RepeatMode
+import kotlin.random.Random
 
 object PlaybackPolicy {
 
@@ -15,33 +17,64 @@ object PlaybackPolicy {
         return (durationMs * 0.8).toLong().coerceAtLeast(1_000L)
     }
 
-    fun shouldEnforceGuestPreviewLimit(isGuest: Boolean, positionMs: Long): Boolean =
-        isGuest && positionMs >= GUEST_PREVIEW_LIMIT_MS
+    fun shouldEnforceGuestPreviewLimit(
+        isGuest: Boolean,
+        positionMs: Long,
+        isLocalEncrypted: Boolean = false
+    ): Boolean = isGuest && !isLocalEncrypted && positionMs >= GUEST_PREVIEW_LIMIT_MS
 
-    fun canResumePlayback(isGuest: Boolean, positionMs: Long): Boolean =
-        !(isGuest && positionMs >= GUEST_PREVIEW_LIMIT_MS)
+    fun canResumePlayback(
+        isGuest: Boolean,
+        positionMs: Long,
+        isLocalEncrypted: Boolean = false
+    ): Boolean = !(isGuest && !isLocalEncrypted && positionMs >= GUEST_PREVIEW_LIMIT_MS)
 
-    fun clampSeekPosition(isGuest: Boolean, requestedMs: Long): Long {
+    fun clampSeekPosition(
+        isGuest: Boolean,
+        requestedMs: Long,
+        isLocalEncrypted: Boolean = false
+    ): Long {
         val nonNegative = requestedMs.coerceAtLeast(0L)
-        return if (isGuest) nonNegative.coerceAtMost(GUEST_PREVIEW_LIMIT_MS) else nonNegative
+        return if (isGuest && !isLocalEncrypted) nonNegative.coerceAtMost(GUEST_PREVIEW_LIMIT_MS) else nonNegative
+    }
+
+    fun nextRepeatMode(current: RepeatMode): RepeatMode = when (current) {
+        RepeatMode.OFF -> RepeatMode.ALL
+        RepeatMode.ALL -> RepeatMode.ONE
+        RepeatMode.ONE -> RepeatMode.OFF
     }
 
     fun nextIndex(
         queueSize: Int,
         currentIndex: Int,
-        isShuffle: Boolean,
-        isRepeat: Boolean,
-        randomPick: Int = if (queueSize > 0) (0 until queueSize).random() else 0
+        repeatMode: RepeatMode
     ): Int? {
         if (queueSize <= 0) return null
-        if (isShuffle) {
-            if (queueSize == 1) return 0
-            return if (randomPick != currentIndex) randomPick else (currentIndex + 1) % queueSize
+        return when (repeatMode) {
+            RepeatMode.ONE -> currentIndex.coerceIn(0, queueSize - 1)
+            RepeatMode.ALL -> if (currentIndex in 0 until queueSize - 1) currentIndex + 1 else 0
+            RepeatMode.OFF -> if (currentIndex in 0 until queueSize - 1) currentIndex + 1 else null
         }
-        if (currentIndex in 0 until queueSize - 1) {
-            return currentIndex + 1
-        }
-        return if (isRepeat) 0 else null
+    }
+
+    fun shufflePreservingCurrent(
+        queue: List<Song>,
+        currentSongId: String?,
+        random: Random = Random.Default
+    ): List<Song> {
+        if (queue.size <= 1) return queue
+        if (currentSongId == null) return queue.shuffled(random)
+        val currentIndex = queue.indexOfFirst { it.id == currentSongId }
+        if (currentIndex < 0) return queue.shuffled(random)
+        val current = queue[currentIndex]
+        val remaining = queue.filterIndexed { index, _ -> index != currentIndex }.shuffled(random)
+        return listOf(current) + remaining
+    }
+
+    fun retryDelayMsOrNull(attemptIndex: Int): Long? = when (attemptIndex) {
+        0 -> 1_000L
+        1 -> 2_000L
+        else -> null
     }
 
     fun computeSleepTimerVolume(remainingSec: Int, smoothFadeOut: Boolean): Float {

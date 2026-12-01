@@ -131,7 +131,8 @@ fun MelodiaAppRoot(container: AppContainer) {
     val currentPositionMs by container.playerRepository.currentPositionMs.collectAsState()
     val durationMs by container.playerRepository.durationMs.collectAsState()
     val isShuffle by container.playerRepository.isShuffleEnabled.collectAsState()
-    val isRepeat by container.playerRepository.isRepeatEnabled.collectAsState()
+    val repeatMode by container.playerRepository.repeatMode.collectAsState()
+    val isBuffering by container.playerRepository.isBuffering.collectAsState()
     val currentQueue by container.playerRepository.currentQueue.collectAsState()
     val sleepTimerConfig by container.playerRepository.sleepTimerConfig.collectAsState()
     val guestPreviewReached by container.playerRepository.guestPreviewReached.collectAsState()
@@ -832,10 +833,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                 NowPlayingScreen(
                     song = activeSong,
                     isPlaying = isPlaying,
+                    isBuffering = isBuffering,
                     currentPositionMs = currentPositionMs,
                     durationMs = durationMs,
                     isShuffle = isShuffle,
-                    isRepeat = isRepeat,
+                    repeatMode = repeatMode,
                     onClose = { isNowPlayingExpanded = false },
                     onTogglePlayPause = { container.playerRepository.togglePlayPause() },
                     onSeekTo = { pos -> container.playerRepository.seekTo(pos) },

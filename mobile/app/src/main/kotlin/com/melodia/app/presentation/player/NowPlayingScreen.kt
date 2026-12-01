@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.melodia.app.R
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.RepeatMode
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
@@ -77,10 +79,11 @@ import com.melodia.app.presentation.theme.NeonViolet
 fun NowPlayingScreen(
     song: Song?,
     isPlaying: Boolean,
+    isBuffering: Boolean = false,
     currentPositionMs: Long,
     durationMs: Long,
     isShuffle: Boolean,
-    isRepeat: Boolean,
+    repeatMode: RepeatMode,
     onClose: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -175,15 +178,32 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             // Cover Art
-            AsyncImage(
-                model = song.coverUrl,
-                contentDescription = song.title,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(24.dp)),
-                contentScale = ContentScale.Crop
-            )
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = song.coverUrl,
+                    contentDescription = song.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                if (isBuffering) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = NeonViolet
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(28.dp))
 
@@ -348,11 +368,24 @@ fun NowPlayingScreen(
                     )
                 }
 
+                val repeatIcon = when (repeatMode) {
+                    RepeatMode.ONE -> Icons.Default.RepeatOne
+                    RepeatMode.ALL, RepeatMode.OFF -> Icons.Default.Repeat
+                }
+                val repeatTint = when (repeatMode) {
+                    RepeatMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+                    RepeatMode.ALL, RepeatMode.ONE -> NeonViolet
+                }
+                val repeatDescription = when (repeatMode) {
+                    RepeatMode.OFF -> "Repeat off"
+                    RepeatMode.ALL -> "Repeat all"
+                    RepeatMode.ONE -> "Repeat one"
+                }
                 IconButton(onClick = onToggleRepeat) {
                     Icon(
-                        imageVector = if (isRepeat) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (isRepeat) NeonViolet else MaterialTheme.colorScheme.onSurfaceVariant,
+                        imageVector = repeatIcon,
+                        contentDescription = repeatDescription,
+                        tint = repeatTint,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -557,10 +590,11 @@ private fun NowPlayingScreenPreview() {
                 audioUrl = ""
             ),
             isPlaying = true,
+            isBuffering = false,
             currentPositionMs = 84000L,
             durationMs = 214000L,
             isShuffle = false,
-            isRepeat = false,
+            repeatMode = RepeatMode.OFF,
             onClose = {},
             onTogglePlayPause = {},
             onSeekTo = {},
