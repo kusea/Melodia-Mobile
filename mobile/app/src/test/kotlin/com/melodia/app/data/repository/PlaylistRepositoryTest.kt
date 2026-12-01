@@ -143,6 +143,24 @@ class PlaylistRepositoryTest {
         assertEquals(created.id, playlists.first().id)
     }
 
+    @Test
+    fun createPlaylist_withInitialSongIds_persistsSongsAtomically() = runTest {
+        val created = playlistRepository.createPlaylist(
+            name = "Road Trip",
+            description = "Highway mix",
+            isPublic = true,
+            initialSongIds = listOf("s_01", "s_07")
+        )
+
+        assertEquals(2, created.songCount)
+        assertEquals(listOf("s_01", "s_07"), created.songs.map { it.id })
+        assertEquals(380, created.durationSec)
+
+        assertEquals(listOf("s_01", "s_07"), dataSource.storedFlow.value.first().songIds)
+        val observed = playlistRepository.getPlaylistById(created.id).first()
+        assertEquals(listOf("s_01", "s_07"), observed?.songs?.map { it.id })
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun createPlaylist_withBlankName_throwsValidationException() = runTest {
         playlistRepository.createPlaylist(name = "   ", description = "", isPublic = true)

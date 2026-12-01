@@ -61,7 +61,12 @@ class PlaylistRepositoryImpl(
         list.find { it.id == id }
     }
 
-    override suspend fun createPlaylist(name: String, description: String, isPublic: Boolean): Playlist {
+    override suspend fun createPlaylist(
+        name: String,
+        description: String,
+        isPublic: Boolean,
+        initialSongIds: List<String>
+    ): Playlist {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty() && cleanName.length <= 100) {
             "Playlist name must be between 1 and 100 characters"
@@ -70,9 +75,20 @@ class PlaylistRepositoryImpl(
         require(cleanDescription.length <= 1000) {
             "Playlist description must be 1000 characters or less"
         }
+        val cleanSongIds = initialSongIds.filter { it.isNotBlank() }
+        require(cleanSongIds.size <= 500) {
+            "Playlist cannot exceed 500 tracks"
+        }
         val user = authRepository.getCurrentUser().firstOrNull()
         require(user != null && !user.isGuest) {
             "Sign in required to create playlists"
+        }
+
+        val resolvedSongs = if (cleanSongIds.isEmpty()) {
+            emptyList()
+        } else {
+            val byId = catalogRepository.getAllSongs().firstOrNull().orEmpty().associateBy { it.id }
+            cleanSongIds.mapNotNull { byId[it] }
         }
 
         val stored = StoredPlaylist(
@@ -82,20 +98,20 @@ class PlaylistRepositoryImpl(
             coverUrl = "",
             creatorName = user.displayName.ifBlank { "You" },
             isPublic = isPublic,
-            songIds = emptyList()
+            songIds = cleanSongIds
         )
         playlistDataSource.createPlaylist(user.id, stored)
         return Playlist(
             id = stored.id,
             name = stored.name,
             description = stored.description,
-            coverUrl = stored.coverUrl,
+            coverUrl = resolvedSongs.firstOrNull()?.coverUrl.orEmpty(),
             creatorName = stored.creatorName,
             isPublic = stored.isPublic,
             isAutoSync = true,
-            songCount = 0,
-            durationSec = 0,
-            songs = emptyList()
+            songCount = resolvedSongs.size,
+            durationSec = resolvedSongs.sumOf { it.durationSec },
+            songs = resolvedSongs
         )
     }
 

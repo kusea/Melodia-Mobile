@@ -1111,16 +1111,14 @@ fun MelodiaAppRoot(container: AppContainer) {
                             playlistPickerSongId = null
                             scope.launch {
                                 runCatching {
-                                    val created = container.playlistRepository.createPlaylist(cleanName, "", isPublic)
-                                    val outcome = container.playlistRepository.addSongToPlaylist(created.id, targetSongId)
-                                    created to outcome
-                                }.onSuccess { (created, outcome) ->
-                                    val msg = when (outcome) {
-                                        AddSongOutcome.ADDED -> "Created \"${created.name}\" and added song"
-                                        AddSongOutcome.PLAYLIST_FULL -> "Created \"${created.name}\" (playlist full)"
-                                        else -> "Created \"${created.name}\""
-                                    }
-                                    snackbarHostState.showSnackbar(msg)
+                                    container.playlistRepository.createPlaylist(
+                                        name = cleanName,
+                                        description = "",
+                                        isPublic = isPublic,
+                                        initialSongIds = listOf(targetSongId)
+                                    )
+                                }.onSuccess { created ->
+                                    snackbarHostState.showSnackbar("Created \"${created.name}\" and added song")
                                 }.onFailure {
                                     snackbarHostState.showSnackbar(it.message ?: "Could not create playlist")
                                 }

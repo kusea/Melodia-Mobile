@@ -50,6 +50,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +81,12 @@ import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
+import kotlinx.coroutines.delay
+
+private data class ReorderableTrackItem(
+    val instanceId: Long,
+    val song: Song
+)
 
 @Composable
 fun PlaylistDetailScreen(
@@ -137,18 +145,21 @@ fun PlaylistDetailScreen(
 
     val density = LocalDensity.current
     val defaultRowHeightPx = remember(density) { with(density) { 64.dp.toPx() } }
-    val rowHeights = remember { mutableStateMapOf<String, Float>() }
-    var draggedKey by remember { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-
-    val itemKeys = remember(playlist.songs) {
-        val counts = HashMap<String, Int>(playlist.songs.size)
-        playlist.songs.map { song ->
-            val count = counts.getOrDefault(song.id, 0)
-            counts[song.id] = count + 1
-            "${song.id}#$count"
-        }
+    val rowHeights = remember(playlist.id) { mutableStateMapOf<Long, Float>() }
+    var nextInstanceId by remember(playlist.id) { mutableLongStateOf(0L) }
+    var localTracks by remember(playlist.id) {
+        mutableStateOf(
+            playlist.songs.map { song ->
+                ReorderableTrackItem(instanceId = nextInstanceId++, song = song)
+            }
+        )
     }
+    var draggedInstanceId by remember(playlist.id) { mutableStateOf<Long?>(null) }
+    var initialDragIndex by remember(playlist.id) { mutableIntStateOf(-1) }
+    var activeDragIndex by remember(playlist.id) { mutableIntStateOf(-1) }
+    var dragOffsetY by remember(playlist.id) { mutableFloatStateOf(0f) }
+    var pendingExpectedSongIds by remember(playlist.id) { mutableStateOf<List<String>?>(null) }
+    var preCommitSongIds by remember(playlist.id) { mutableStateOf<List<String>?>(null) }
 
     LaunchedEffect(playlist.songs.size) {
         if (playlist.songs.size <= 1) {
@@ -156,10 +167,70 @@ fun PlaylistDetailScreen(
         }
     }
 
-    LaunchedEffect(itemKeys) {
-        if (draggedKey != null && draggedKey !in itemKeys) {
-            draggedKey = null
-            dragOffsetY = 0f
+    LaunchedEffect(playlist.songs, draggedInstanceId) {
+        if (draggedInstanceId != null) return@LaunchedEffect
+        val incomingIds = playlist.songs.map { it.id }
+        val expected = pendingExpectedSongIds
+        if (expected != null) {
+            when (incomingIds) {
+                expected -> {
+                    pendingExpectedSongIds = null
+                    preCommitSongIds = null
+                    localTracks = localTracks.zip(playlist.songs).map { (item, song) ->
+                        item.copy(song = song)
+                    }
+                }
+                preCommitSongIds -> {
+                    // Snapshot still reflects pre-commit state while async update is in flight.
+                }
+                else -> {
+                    pendingExpectedSongIds = null
+                    preCommitSongIds = null
+                    localTracks = playlist.songs.map { song ->
+                        ReorderableTrackItem(instanceId = nextInstanceId++, song = song)
+                    }
+                }
+            }
+        } else if (localTracks.map { it.song.id } != incomingIds) {
+            localTracks = playlist.songs.map { song ->
+                ReorderableTrackItem(instanceId = nextInstanceId++, song = song)
+            }
+        } else if (localTracks.map { it.song } != playlist.songs) {
+            localTracks = localTracks.zip(playlist.songs).map { (item, song) ->
+                item.copy(song = song)
+            }
+        }
+    }
+
+    LaunchedEffect(pendingExpectedSongIds) {
+        if (pendingExpectedSongIds != null) {
+            delay(2000)
+            pendingExpectedSongIds = null
+            preCommitSongIds = null
+            if (draggedInstanceId == null) {
+                localTracks = playlist.songs.map { song ->
+                    ReorderableTrackItem(instanceId = nextInstanceId++, song = song)
+                }
+            }
+        }
+    }
+
+    val currentPlaylistSongs by rememberUpdatedState(playlist.songs)
+    val currentLocalTracks by rememberUpdatedState(localTracks)
+
+    val moveTrackLocallyAndCommit: (Int, Int) -> Unit = { fromIndex, toIndex ->
+        if (onReorderSongs != null &&
+            fromIndex in currentLocalTracks.indices &&
+            toIndex in currentLocalTracks.indices &&
+            fromIndex != toIndex
+        ) {
+            val mutable = currentLocalTracks.toMutableList()
+            val moved = mutable.removeAt(fromIndex)
+            mutable.add(toIndex, moved)
+            preCommitSongIds = currentPlaylistSongs.map { it.id }
+            pendingExpectedSongIds = mutable.map { it.song.id }
+            localTracks = mutable
+            onReorderSongs(fromIndex, toIndex)
         }
     }
 
@@ -167,7 +238,6 @@ fun PlaylistDetailScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        val currentItemKeys by rememberUpdatedState(itemKeys)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -430,12 +500,11 @@ fun PlaylistDetailScreen(
                 }
             } else {
                 itemsIndexed(
-                    items = playlist.songs,
-                    key = { index, _ -> itemKeys[index] }
-                ) { index, song ->
-                    val itemKey = itemKeys[index]
-                    val currentIndex by rememberUpdatedState(index)
-                    val isDragging = isEditingOrder && draggedKey == itemKey
+                    items = localTracks,
+                    key = { _, item -> item.instanceId }
+                ) { index, item ->
+                    val song = item.song
+                    val isDragging = isEditingOrder && draggedInstanceId == item.instanceId
                     val rowBackground = if (isDragging) {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
                     } else {
@@ -453,7 +522,7 @@ fun PlaylistDetailScreen(
                             .background(rowBackground)
                             .onSizeChanged { size ->
                                 if (size.height > 0) {
-                                    rowHeights[itemKey] = size.height.toFloat()
+                                    rowHeights[item.instanceId] = size.height.toFloat()
                                 }
                             }
                             .then(
@@ -463,15 +532,15 @@ fun PlaylistDetailScreen(
                                         if (index > 0) {
                                             actions.add(
                                                 CustomAccessibilityAction("Move Up") {
-                                                    onReorderSongs(index, index - 1)
+                                                    moveTrackLocallyAndCommit(index, index - 1)
                                                     true
                                                 }
                                             )
                                         }
-                                        if (index < playlist.songs.lastIndex) {
+                                        if (index < localTracks.lastIndex) {
                                             actions.add(
                                                 CustomAccessibilityAction("Move Down") {
-                                                    onReorderSongs(index, index + 1)
+                                                    moveTrackLocallyAndCommit(index, index + 1)
                                                     true
                                                 }
                                             )
@@ -485,55 +554,89 @@ fun PlaylistDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (isEditingOrder && isUserPlaylist && onReorderSongs != null) {
+                            val finishDrag = {
+                                if (draggedInstanceId == item.instanceId) {
+                                    val fromIdx = initialDragIndex
+                                    val toIdx = activeDragIndex
+                                    draggedInstanceId = null
+                                    initialDragIndex = -1
+                                    activeDragIndex = -1
+                                    dragOffsetY = 0f
+                                    if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
+                                        preCommitSongIds = currentPlaylistSongs.map { it.id }
+                                        pendingExpectedSongIds = currentLocalTracks.map { it.song.id }
+                                        onReorderSongs(fromIdx, toIdx)
+                                    }
+                                }
+                            }
                             ReorderablePlaylistTrackRow(
                                 song = song,
                                 index = index,
-                                totalCount = playlist.songs.size,
-                                onMoveUp = { onReorderSongs(index, index - 1) },
-                                onMoveDown = { onReorderSongs(index, index + 1) },
+                                totalCount = localTracks.size,
+                                onMoveUp = { moveTrackLocallyAndCommit(index, index - 1) },
+                                onMoveDown = { moveTrackLocallyAndCommit(index, index + 1) },
                                 dragModifier = Modifier
                                     .size(48.dp)
-                                    .pointerInput(itemKey) {
+                                    .pointerInput(item.instanceId) {
                                         detectVerticalDragGestures(
                                             onDragStart = {
-                                                draggedKey = itemKey
-                                                dragOffsetY = 0f
+                                                val startIdx = currentLocalTracks.indexOfFirst {
+                                                    it.instanceId == item.instanceId
+                                                }
+                                                if (startIdx != -1) {
+                                                    draggedInstanceId = item.instanceId
+                                                    initialDragIndex = startIdx
+                                                    activeDragIndex = startIdx
+                                                    dragOffsetY = 0f
+                                                }
                                             },
                                             onVerticalDrag = { change, dragAmount ->
                                                 change.consume()
-                                                if (draggedKey != itemKey) return@detectVerticalDragGestures
+                                                if (draggedInstanceId != item.instanceId) return@detectVerticalDragGestures
                                                 dragOffsetY += dragAmount
-                                                val activeIdx = currentIndex
-                                                val keys = currentItemKeys
-                                                val currentRowHeight =
-                                                    (rowHeights[itemKey] ?: defaultRowHeightPx).coerceAtLeast(1f)
-                                                val threshold = currentRowHeight * 0.5f
-                                                if (dragOffsetY > threshold && activeIdx < keys.lastIndex) {
-                                                    val nextIdx = activeIdx + 1
-                                                    val swappedHeight =
-                                                        (rowHeights[keys[nextIdx]] ?: currentRowHeight).coerceAtLeast(1f)
-                                                    onReorderSongs(activeIdx, nextIdx)
-                                                    dragOffsetY -= swappedHeight
-                                                } else if (dragOffsetY < -threshold && activeIdx > 0) {
-                                                    val prevIdx = activeIdx - 1
-                                                    val swappedHeight =
-                                                        (rowHeights[keys[prevIdx]] ?: currentRowHeight).coerceAtLeast(1f)
-                                                    onReorderSongs(activeIdx, prevIdx)
-                                                    dragOffsetY += swappedHeight
+                                                var workingList = currentLocalTracks
+                                                var currentIdx = activeDragIndex
+                                                var changed = false
+                                                while (true) {
+                                                    val currentRowHeight =
+                                                        (rowHeights[item.instanceId] ?: defaultRowHeightPx)
+                                                            .coerceAtLeast(1f)
+                                                    val threshold = currentRowHeight * 0.5f
+                                                    if (dragOffsetY > threshold && currentIdx < workingList.lastIndex) {
+                                                        val nextIdx = currentIdx + 1
+                                                        val swappedHeight =
+                                                            (rowHeights[workingList[nextIdx].instanceId]
+                                                                ?: currentRowHeight).coerceAtLeast(1f)
+                                                        val mutable = workingList.toMutableList()
+                                                        val moved = mutable.removeAt(currentIdx)
+                                                        mutable.add(nextIdx, moved)
+                                                        workingList = mutable
+                                                        currentIdx = nextIdx
+                                                        dragOffsetY -= swappedHeight
+                                                        changed = true
+                                                    } else if (dragOffsetY < -threshold && currentIdx > 0) {
+                                                        val prevIdx = currentIdx - 1
+                                                        val swappedHeight =
+                                                            (rowHeights[workingList[prevIdx].instanceId]
+                                                                ?: currentRowHeight).coerceAtLeast(1f)
+                                                        val mutable = workingList.toMutableList()
+                                                        val moved = mutable.removeAt(currentIdx)
+                                                        mutable.add(prevIdx, moved)
+                                                        workingList = mutable
+                                                        currentIdx = prevIdx
+                                                        dragOffsetY += swappedHeight
+                                                        changed = true
+                                                    } else {
+                                                        break
+                                                    }
+                                                }
+                                                if (changed) {
+                                                    localTracks = workingList
+                                                    activeDragIndex = currentIdx
                                                 }
                                             },
-                                            onDragEnd = {
-                                                if (draggedKey == itemKey) {
-                                                    draggedKey = null
-                                                    dragOffsetY = 0f
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                if (draggedKey == itemKey) {
-                                                    draggedKey = null
-                                                    dragOffsetY = 0f
-                                                }
-                                            }
+                                            onDragEnd = finishDrag,
+                                            onDragCancel = finishDrag
                                         )
                                     }
                             )

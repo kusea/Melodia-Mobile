@@ -53,7 +53,12 @@ interface CatalogRepository {
 interface PlaylistRepository {
     fun getUserPlaylists(): Flow<List<Playlist>>
     fun getPlaylistById(id: String): Flow<Playlist?>
-    suspend fun createPlaylist(name: String, description: String, isPublic: Boolean): Playlist
+    suspend fun createPlaylist(
+        name: String,
+        description: String,
+        isPublic: Boolean,
+        initialSongIds: List<String> = emptyList()
+    ): Playlist
     suspend fun renamePlaylist(playlistId: String, newName: String): Result<Unit>
     suspend fun updatePlaylist(
         playlistId: String,
