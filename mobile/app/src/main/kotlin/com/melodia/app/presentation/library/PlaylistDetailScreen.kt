@@ -216,15 +216,16 @@ fun PlaylistDetailScreen(
     }
 
     val currentPlaylistSongs by rememberUpdatedState(playlist.songs)
-    val currentLocalTracks by rememberUpdatedState(localTracks)
 
-    val moveTrackLocallyAndCommit: (Int, Int) -> Unit = { fromIndex, toIndex ->
+    val moveTrackByInstanceId: (Long, Int) -> Unit = { instanceId, delta ->
+        val fromIndex = localTracks.indexOfFirst { it.instanceId == instanceId }
+        val toIndex = fromIndex + delta
         if (onReorderSongs != null &&
-            fromIndex in currentLocalTracks.indices &&
-            toIndex in currentLocalTracks.indices &&
+            fromIndex in localTracks.indices &&
+            toIndex in localTracks.indices &&
             fromIndex != toIndex
         ) {
-            val mutable = currentLocalTracks.toMutableList()
+            val mutable = localTracks.toMutableList()
             val moved = mutable.removeAt(fromIndex)
             mutable.add(toIndex, moved)
             preCommitSongIds = currentPlaylistSongs.map { it.id }
@@ -532,7 +533,7 @@ fun PlaylistDetailScreen(
                                         if (index > 0) {
                                             actions.add(
                                                 CustomAccessibilityAction("Move Up") {
-                                                    moveTrackLocallyAndCommit(index, index - 1)
+                                                    moveTrackByInstanceId(item.instanceId, -1)
                                                     true
                                                 }
                                             )
@@ -540,7 +541,7 @@ fun PlaylistDetailScreen(
                                         if (index < localTracks.lastIndex) {
                                             actions.add(
                                                 CustomAccessibilityAction("Move Down") {
-                                                    moveTrackLocallyAndCommit(index, index + 1)
+                                                    moveTrackByInstanceId(item.instanceId, 1)
                                                     true
                                                 }
                                             )
@@ -564,7 +565,7 @@ fun PlaylistDetailScreen(
                                     dragOffsetY = 0f
                                     if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
                                         preCommitSongIds = currentPlaylistSongs.map { it.id }
-                                        pendingExpectedSongIds = currentLocalTracks.map { it.song.id }
+                                        pendingExpectedSongIds = localTracks.map { it.song.id }
                                         onReorderSongs(fromIdx, toIdx)
                                     }
                                 }
@@ -573,14 +574,14 @@ fun PlaylistDetailScreen(
                                 song = song,
                                 index = index,
                                 totalCount = localTracks.size,
-                                onMoveUp = { moveTrackLocallyAndCommit(index, index - 1) },
-                                onMoveDown = { moveTrackLocallyAndCommit(index, index + 1) },
+                                onMoveUp = { moveTrackByInstanceId(item.instanceId, -1) },
+                                onMoveDown = { moveTrackByInstanceId(item.instanceId, 1) },
                                 dragModifier = Modifier
                                     .size(48.dp)
                                     .pointerInput(item.instanceId) {
                                         detectVerticalDragGestures(
                                             onDragStart = {
-                                                val startIdx = currentLocalTracks.indexOfFirst {
+                                                val startIdx = localTracks.indexOfFirst {
                                                     it.instanceId == item.instanceId
                                                 }
                                                 if (startIdx != -1) {
@@ -594,7 +595,7 @@ fun PlaylistDetailScreen(
                                                 change.consume()
                                                 if (draggedInstanceId != item.instanceId) return@detectVerticalDragGestures
                                                 dragOffsetY += dragAmount
-                                                var workingList = currentLocalTracks
+                                                var workingList = localTracks
                                                 var currentIdx = activeDragIndex
                                                 var changed = false
                                                 while (true) {
