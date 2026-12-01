@@ -1,10 +1,12 @@
 package com.melodia.app.presentation.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,7 +45,8 @@ import com.melodia.app.presentation.theme.NeonViolet
 fun LyricsSheet(
     song: Song?,
     currentPositionMs: Long,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSeekToLine: (Long) -> Unit = {}
 ) {
     if (song == null) return
 
@@ -151,10 +154,19 @@ fun LyricsSheet(
 
                         val fontSize = if (isActive) 24.sp else 18.sp
                         val fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium
+                        val seekTargetMs = resolveSeekPositionMs(parsedLyrics, index)
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .then(
+                                    if (seekTargetMs != null) {
+                                        Modifier.clickable { onSeekToLine(seekTargetMs) }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .padding(vertical = 14.dp)
                         ) {
                             if (isActive) {
@@ -205,6 +217,11 @@ internal data class ParsedLyrics(
     val lines: List<LyricLine>,
     val isSynced: Boolean
 )
+
+internal fun resolveSeekPositionMs(parsed: ParsedLyrics, index: Int): Long? {
+    if (!parsed.isSynced) return null
+    return parsed.lines.getOrNull(index)?.timestampMs
+}
 
 internal data class LyricsPreview(
     val primaryLine: String,

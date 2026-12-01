@@ -159,6 +159,10 @@ class CatalogRepositoryImpl(
 
     override fun getCatalogSyncStatus(): Flow<CatalogSyncStatus> = catalogDataSource.observeCatalogStatus()
 
+    override suspend fun refreshCatalog() {
+        catalogDataSource.refreshCatalog()
+    }
+
     override fun getAllSongs(): Flow<List<Song>> = songsFlow
 
     override fun getQuickPicks(): Flow<List<Song>> = combine(

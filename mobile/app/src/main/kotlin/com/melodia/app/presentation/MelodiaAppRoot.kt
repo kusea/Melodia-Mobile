@@ -431,6 +431,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                         genres = allGenres,
                         sonicChemistry = sonicChemistry,
                         syncStatus = catalogSyncStatus,
+                        onRetrySync = {
+                            scope.launch {
+                                runCatching { container.catalogRepository.refreshCatalog() }
+                            }
+                        },
                         onSongClick = { song ->
                             playWithOfflineGuard(song, quickPicks)
                         },
@@ -486,6 +491,13 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onClearRecentSearches = {
                             scope.launch {
                                 runCatching { container.catalogRepository.clearRecentSearches() }
+                            }
+                        },
+                        isOfflineMode = isOfflineModeOnly || !isOnline,
+                        syncStatus = catalogSyncStatus,
+                        onRetrySync = {
+                            scope.launch {
+                                runCatching { container.catalogRepository.refreshCatalog() }
                             }
                         }
                     )
@@ -1201,7 +1213,8 @@ fun MelodiaAppRoot(container: AppContainer) {
         LyricsSheet(
             song = activeSong,
             currentPositionMs = currentPositionMs,
-            onDismiss = { showLyricsSheet = false }
+            onDismiss = { showLyricsSheet = false },
+            onSeekToLine = { pos -> container.playerRepository.seekTo(pos) }
         )
     }
 

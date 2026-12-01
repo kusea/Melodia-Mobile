@@ -31,4 +31,37 @@ class SearchFilterTest {
         assertEquals("Midnight", normalizeRecentSearchTerm("  Midnight  "))
         assertEquals(100, normalizeRecentSearchTerm("x".repeat(150))?.length)
     }
+
+    @Test
+    fun filterOfflinePlayableSongs_returnsOnlyDownloadedWhenDownloadsOnlyTrue_andAllWhenFalse() {
+        val downloaded = Song(
+            id = "s_dl",
+            title = "Cached Track",
+            artist = "A",
+            artistId = "a1",
+            album = "Alb",
+            albumId = "al1",
+            durationSec = 180,
+            audioUrl = "https://a.mp3",
+            coverUrl = "",
+            isDownloaded = true
+        )
+        val remoteOnly = Song(
+            id = "s_remote",
+            title = "Streaming Track",
+            artist = "B",
+            artistId = "a2",
+            album = "Alb",
+            albumId = "al1",
+            durationSec = 200,
+            audioUrl = "https://b.mp3",
+            coverUrl = "",
+            isDownloaded = false
+        )
+
+        val songs = listOf(downloaded, remoteOnly)
+
+        assertEquals(listOf("s_dl"), filterOfflinePlayableSongs(songs, downloadsOnly = true).map { it.id })
+        assertEquals(listOf("s_dl", "s_remote"), filterOfflinePlayableSongs(songs, downloadsOnly = false).map { it.id })
+    }
 }

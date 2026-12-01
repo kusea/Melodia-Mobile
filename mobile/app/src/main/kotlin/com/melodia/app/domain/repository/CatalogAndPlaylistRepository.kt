@@ -25,6 +25,7 @@ data class CatalogSyncStatus(
 
 interface CatalogRepository {
     fun getCatalogSyncStatus(): Flow<CatalogSyncStatus> = flowOf(CatalogSyncStatus(isLoading = false))
+    suspend fun refreshCatalog() {}
     fun getAllSongs(): Flow<List<Song>> = getQuickPicks()
     fun getQuickPicks(): Flow<List<Song>>
     fun getJumpBackIn(): Flow<List<Song>>

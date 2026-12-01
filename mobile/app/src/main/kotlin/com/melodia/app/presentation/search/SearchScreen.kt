@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +64,7 @@ import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.domain.repository.CatalogSyncStatus
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
@@ -84,6 +87,10 @@ internal fun normalizeRecentSearchTerm(raw: String): String? {
     return if (clean.length >= 2) clean else null
 }
 
+internal fun filterOfflinePlayableSongs(songs: List<Song>, downloadsOnly: Boolean): List<Song> {
+    return if (downloadsOnly) songs.filter { it.isDownloaded } else songs
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
@@ -102,13 +109,21 @@ fun SearchScreen(
     recentSearches: List<String> = emptyList(),
     onRecordRecentSearch: (String) -> Unit = {},
     onClearRecentSearches: () -> Unit = {},
+    isOfflineMode: Boolean = false,
+    syncStatus: CatalogSyncStatus = CatalogSyncStatus(),
+    onRetrySync: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var rawQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var selectedFilterTab by remember { mutableStateOf("Top") }
     var selectedGenreId by remember { mutableStateOf<String?>(null) }
+    var downloadsOnlyFilter by remember { mutableStateOf(isOfflineMode) }
     val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(isOfflineMode) {
+        downloadsOnlyFilter = isOfflineMode
+    }
 
     val availableGenreFilters = remember(genres, allSongs, catalogVersion) {
         val fromCollection = genres
@@ -132,18 +147,20 @@ fun SearchScreen(
         debouncedQuery = rawQuery
     }
 
-    val matchedSongs = remember(debouncedQuery, selectedGenre, allSongs, catalogVersion) {
+    val effectiveDownloadsOnly = isOfflineMode && downloadsOnlyFilter
+    val matchedSongs = remember(debouncedQuery, selectedGenre, allSongs, catalogVersion, effectiveDownloadsOnly) {
         val baseSongs = if (debouncedQuery.isBlank()) allSongs else searchSongs(debouncedQuery)
-        filterSongsByGenre(baseSongs, selectedGenre)
+        val genreFiltered = filterSongsByGenre(baseSongs, selectedGenre)
+        filterOfflinePlayableSongs(genreFiltered, effectiveDownloadsOnly)
     }
-    val matchedArtists = remember(debouncedQuery, catalogVersion) {
-        if (debouncedQuery.isBlank()) emptyList() else searchArtists(debouncedQuery)
+    val matchedArtists = remember(debouncedQuery, catalogVersion, effectiveDownloadsOnly) {
+        if (effectiveDownloadsOnly || debouncedQuery.isBlank()) emptyList() else searchArtists(debouncedQuery)
     }
-    val matchedAlbums = remember(debouncedQuery, catalogVersion) {
-        if (debouncedQuery.isBlank()) emptyList() else searchAlbums(debouncedQuery)
+    val matchedAlbums = remember(debouncedQuery, catalogVersion, effectiveDownloadsOnly) {
+        if (effectiveDownloadsOnly || debouncedQuery.isBlank()) emptyList() else searchAlbums(debouncedQuery)
     }
-    val matchedPlaylists = remember(debouncedQuery, catalogVersion) {
-        if (debouncedQuery.isBlank()) emptyList() else searchPlaylists(debouncedQuery)
+    val matchedPlaylists = remember(debouncedQuery, catalogVersion, effectiveDownloadsOnly) {
+        if (effectiveDownloadsOnly || debouncedQuery.isBlank()) emptyList() else searchPlaylists(debouncedQuery)
     }
     val isFilterActive = rawQuery.isNotBlank() || selectedGenre != null
 
@@ -218,6 +235,34 @@ fun SearchScreen(
                     singleLine = true
                 )
 
+                if (isOfflineMode) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = downloadsOnlyFilter,
+                            onClick = { downloadsOnlyFilter = true },
+                            label = { Text("Downloads Only") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CyanAccent,
+                                selectedLabelColor = DarkBackground,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            shape = RoundedCornerShape(20.dp)
+                        )
+                        FilterChip(
+                            selected = !downloadsOnlyFilter,
+                            onClick = { downloadsOnlyFilter = false },
+                            label = { Text("Show All Cached") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NeonViolet,
+                                selectedLabelColor = Color.White,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            shape = RoundedCornerShape(20.dp)
+                        )
+                    }
+                }
+
                 if (availableGenreFilters.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -249,6 +294,47 @@ fun SearchScreen(
                                 ),
                                 shape = RoundedCornerShape(20.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            if (syncStatus.errorMessage != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Catalog sync issue",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                text = syncStatus.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        OutlinedButton(
+                            onClick = onRetrySync,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text("Retry")
                         }
                     }
                 }
@@ -414,6 +500,13 @@ fun SearchScreen(
                 }
             } else {
                 // Search Results Active (Figma Page 7)
+                val filterTabs = if (effectiveDownloadsOnly) {
+                    listOf("Top", "Songs")
+                } else {
+                    listOf("Top", "Songs", "Artists", "Albums", "Playlists")
+                }
+                val activeFilterTab = if (selectedFilterTab in filterTabs) selectedFilterTab else "Top"
+
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     // Filter tabs
                     item {
@@ -421,8 +514,8 @@ fun SearchScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(listOf("Top", "Songs", "Artists", "Albums", "Playlists")) { tab ->
-                                val isSelected = selectedFilterTab == tab
+                            items(filterTabs) { tab ->
+                                val isSelected = activeFilterTab == tab
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { selectedFilterTab = tab },
@@ -439,13 +532,15 @@ fun SearchScreen(
                     }
 
                     // Best Match card
-                    if (matchedSongs.isNotEmpty() && selectedFilterTab in listOf("Top", "Songs")) {
+                    if (matchedSongs.isNotEmpty() && activeFilterTab in listOf("Top", "Songs")) {
                         item {
                             val topSong = matchedSongs.first()
+                            val isTopUnavailable = isOfflineMode && !topSong.isDownloaded
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 8.dp)
+                                    .alpha(if (isTopUnavailable) 0.45f else 1f)
                                     .clickable {
                                         recordRecentSearch(debouncedQuery)
                                         onSongClick(topSong)
@@ -488,7 +583,7 @@ fun SearchScreen(
                                             " • Song"
                                         }
                                         Text(
-                                            text = "${topSong.artist}$genreSuffix",
+                                            text = if (isTopUnavailable) "Offline unavailable" else "${topSong.artist}$genreSuffix",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -502,21 +597,24 @@ fun SearchScreen(
                     }
 
                     // Songs Results
-                    if (selectedFilterTab in listOf("Top", "Songs")) {
+                    if (activeFilterTab in listOf("Top", "Songs")) {
                         items(matchedSongs) { song ->
+                            val isOfflineUnavailable = isOfflineMode && !song.isDownloaded
                             SongItemRow(
                                 song = song,
                                 onSongClick = {
                                     recordRecentSearch(song.title)
                                     onSongClick(song)
                                 },
-                                onMoreClick = { onSongMoreClick(song) }
+                                onMoreClick = { onSongMoreClick(song) },
+                                modifier = if (isOfflineUnavailable) Modifier.alpha(0.45f) else Modifier,
+                                subtitle = if (isOfflineUnavailable) "Offline unavailable" else null
                             )
                         }
                     }
 
                     // Artists Results
-                    if (matchedArtists.isNotEmpty() && selectedFilterTab in listOf("Top", "Artists")) {
+                    if (!effectiveDownloadsOnly && matchedArtists.isNotEmpty() && activeFilterTab in listOf("Top", "Artists")) {
                         item {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
@@ -563,7 +661,7 @@ fun SearchScreen(
                     }
 
                     // Albums Results
-                    if (matchedAlbums.isNotEmpty() && selectedFilterTab in listOf("Top", "Albums")) {
+                    if (!effectiveDownloadsOnly && matchedAlbums.isNotEmpty() && activeFilterTab in listOf("Top", "Albums")) {
                         item {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
@@ -610,7 +708,7 @@ fun SearchScreen(
                     }
 
                     // Playlists Results
-                    if (matchedPlaylists.isNotEmpty() && selectedFilterTab in listOf("Top", "Playlists")) {
+                    if (!effectiveDownloadsOnly && matchedPlaylists.isNotEmpty() && activeFilterTab in listOf("Top", "Playlists")) {
                         item {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(

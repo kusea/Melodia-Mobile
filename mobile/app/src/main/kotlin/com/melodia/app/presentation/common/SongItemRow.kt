@@ -41,7 +41,8 @@ fun SongItemRow(
     modifier: Modifier = Modifier,
     indexNumber: Int? = null,
     isPlayingThisSong: Boolean = false,
-    trailingBadgeText: String? = null
+    trailingBadgeText: String? = null,
+    subtitle: String? = null
 ) {
     Row(
         modifier = modifier
@@ -107,7 +108,7 @@ fun SongItemRow(
             }
 
             Text(
-                text = "${song.artist} • ${song.durationFormatted}",
+                text = subtitle ?: "${song.artist} • ${song.durationFormatted}",
                 style = MaterialTheme.typography.bodySmall.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 ),

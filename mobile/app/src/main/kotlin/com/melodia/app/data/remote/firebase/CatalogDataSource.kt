@@ -9,11 +9,13 @@ import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.CatalogSyncStatus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -25,6 +27,7 @@ data class RawHistoryRecord(
 
 interface CatalogDataSource {
     fun observeCatalogStatus(): Flow<CatalogSyncStatus> = flowOf(CatalogSyncStatus(isLoading = false))
+    suspend fun refreshCatalog() {}
     fun observeSongs(): Flow<List<Song>>
     fun observeArtists(): Flow<List<Artist>>
     fun observeAlbums(): Flow<List<Album>>
@@ -44,93 +47,110 @@ interface CatalogDataSource {
     suspend fun recordQualifiedPlay(uid: String, songId: String, artistId: String) {}
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FirestoreCatalogDataSource(
     private val db: FirebaseFirestore = FirebaseProvider.firestore
 ) : CatalogDataSource {
 
     private val syncStatusFlow = MutableStateFlow(CatalogSyncStatus(isLoading = true))
+    private val refreshTrigger = MutableStateFlow(0)
 
     override fun observeCatalogStatus(): Flow<CatalogSyncStatus> = syncStatusFlow.asStateFlow()
 
-    override fun observeSongs(): Flow<List<Song>> = callbackFlow {
-        syncStatusFlow.value = syncStatusFlow.value.copy(isLoading = true)
-        val listener = db.collection("songs").addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null) {
-                syncStatusFlow.value = CatalogSyncStatus(
-                    isLoading = false,
-                    errorMessage = error?.localizedMessage ?: "Unable to load songs from Firestore"
-                )
-                trySend(emptyList())
-                return@addSnapshotListener
-            }
-            val list = snapshot.documents.mapNotNull { doc ->
-                doc.data?.let { FirestoreMappers.songFromMap(doc.id, it) }
-            }
-            syncStatusFlow.value = CatalogSyncStatus(isLoading = false, errorMessage = null)
-            trySend(list)
-        }
-        awaitClose { listener.remove() }
+    override suspend fun refreshCatalog() {
+        syncStatusFlow.value = CatalogSyncStatus(isLoading = true, errorMessage = null)
+        refreshTrigger.value += 1
     }
 
-    override fun observeArtists(): Flow<List<Artist>> = callbackFlow {
-        val listener = db.collection("artists").addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null) {
-                trySend(emptyList())
-                return@addSnapshotListener
-            }
-            val list = snapshot.documents.mapNotNull { doc ->
-                doc.data?.let { FirestoreMappers.artistFromMap(doc.id, it) }
-            }
-            trySend(list)
-        }
-        awaitClose { listener.remove() }
-    }
-
-    override fun observeAlbums(): Flow<List<Album>> = callbackFlow {
-        val listener = db.collection("albums").addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null) {
-                trySend(emptyList())
-                return@addSnapshotListener
-            }
-            val list = snapshot.documents.mapNotNull { doc ->
-                doc.data?.let { FirestoreMappers.albumFromMap(doc.id, it) }
-            }
-            trySend(list)
-        }
-        awaitClose { listener.remove() }
-    }
-
-    override fun observeCuratedPlaylists(): Flow<List<Playlist>> = callbackFlow {
-        val listener = db.collection("curatedPlaylists").addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null || snapshot.isEmpty) {
-                trySend(emptyList())
-                return@addSnapshotListener
-            }
-            val list = snapshot.documents.mapNotNull { doc ->
-                val data = doc.data ?: return@mapNotNull null
-                val rawIds = (data["songIds"] as? List<*>).orEmpty().filterIsInstance<String>()
-                val placeholders = rawIds.associateWith { sid ->
-                    Song(sid, "", "", "", "", "", 0, "", "")
+    override fun observeSongs(): Flow<List<Song>> = refreshTrigger.flatMapLatest {
+        callbackFlow {
+            syncStatusFlow.value = syncStatusFlow.value.copy(isLoading = true)
+            val listener = db.collection("songs").addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    syncStatusFlow.value = CatalogSyncStatus(
+                        isLoading = false,
+                        errorMessage = error?.localizedMessage ?: "Unable to load songs from Firestore"
+                    )
+                    trySend(emptyList())
+                    return@addSnapshotListener
                 }
-                FirestoreMappers.playlistFromMap(doc.id, data, placeholders)
+                val list = snapshot.documents.mapNotNull { doc ->
+                    doc.data?.let { FirestoreMappers.songFromMap(doc.id, it) }
+                }
+                syncStatusFlow.value = CatalogSyncStatus(isLoading = false, errorMessage = null)
+                trySend(list)
             }
-            trySend(list)
+            awaitClose { listener.remove() }
         }
-        awaitClose { listener.remove() }
     }
 
-    override fun observeGenres(): Flow<List<Genre>> = callbackFlow {
-        val listener = db.collection("genres").addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null) {
-                trySend(emptyList())
-                return@addSnapshotListener
+    override fun observeArtists(): Flow<List<Artist>> = refreshTrigger.flatMapLatest {
+        callbackFlow {
+            val listener = db.collection("artists").addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snapshot.documents.mapNotNull { doc ->
+                    doc.data?.let { FirestoreMappers.artistFromMap(doc.id, it) }
+                }
+                trySend(list)
             }
-            val list = snapshot.documents.mapNotNull { doc ->
-                doc.data?.let { FirestoreMappers.genreFromMap(doc.id, it) }
-            }
-            trySend(list)
+            awaitClose { listener.remove() }
         }
-        awaitClose { listener.remove() }
+    }
+
+    override fun observeAlbums(): Flow<List<Album>> = refreshTrigger.flatMapLatest {
+        callbackFlow {
+            val listener = db.collection("albums").addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snapshot.documents.mapNotNull { doc ->
+                    doc.data?.let { FirestoreMappers.albumFromMap(doc.id, it) }
+                }
+                trySend(list)
+            }
+            awaitClose { listener.remove() }
+        }
+    }
+
+    override fun observeCuratedPlaylists(): Flow<List<Playlist>> = refreshTrigger.flatMapLatest {
+        callbackFlow {
+            val listener = db.collection("curatedPlaylists").addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null || snapshot.isEmpty) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snapshot.documents.mapNotNull { doc ->
+                    val data = doc.data ?: return@mapNotNull null
+                    val rawIds = (data["songIds"] as? List<*>).orEmpty().filterIsInstance<String>()
+                    val placeholders = rawIds.associateWith { sid ->
+                        Song(sid, "", "", "", "", "", 0, "", "")
+                    }
+                    FirestoreMappers.playlistFromMap(doc.id, data, placeholders)
+                }
+                trySend(list)
+            }
+            awaitClose { listener.remove() }
+        }
+    }
+
+    override fun observeGenres(): Flow<List<Genre>> = refreshTrigger.flatMapLatest {
+        callbackFlow {
+            val listener = db.collection("genres").addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snapshot.documents.mapNotNull { doc ->
+                    doc.data?.let { FirestoreMappers.genreFromMap(doc.id, it) }
+                }
+                trySend(list)
+            }
+            awaitClose { listener.remove() }
+        }
     }
 
     override fun observeFavoriteIds(uid: String): Flow<Set<String>> = callbackFlow {

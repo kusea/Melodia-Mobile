@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -79,6 +79,7 @@ fun HomeScreen(
     genres: List<Genre> = emptyList(),
     sonicChemistry: SonicChemistryMatch? = null,
     syncStatus: CatalogSyncStatus = CatalogSyncStatus(),
+    onRetrySync: () -> Unit = {},
     onSongClick: (Song) -> Unit,
     onSonicChemistryClick: (List<Song>) -> Unit = {},
     onArtistClick: (String) -> Unit,
@@ -178,39 +179,7 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             if (syncStatus.isLoading && quickPicks.isEmpty()) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            color = NeonViolet,
-                            modifier = Modifier.size(28.dp),
-                            strokeWidth = 3.dp
-                        )
-                        Column {
-                            Text(
-                                text = "Syncing catalog...",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Fetching tracks, artists, and playlists from Firestore.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                HomeSkeletonPlaceholders()
                 Spacer(modifier = Modifier.height(20.dp))
             } else if (syncStatus.errorMessage != null && quickPicks.isEmpty()) {
                 Card(
@@ -232,6 +201,14 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = onRetrySync,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text("Retry")
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
@@ -570,6 +547,89 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSkeletonPlaceholders() {
+    val placeholderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Quick Picks skeleton header + 2-column grid
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .width(120.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(placeholderColor)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            repeat(3) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    repeat(2) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(placeholderColor)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        // Horizontal album placeholders
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .width(148.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(placeholderColor)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            userScrollEnabled = false
+        ) {
+            items(3) {
+                Column(modifier = Modifier.width(140.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(140.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(placeholderColor)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(110.dp)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(placeholderColor)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(76.dp)
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(placeholderColor)
+                    )
                 }
             }
         }

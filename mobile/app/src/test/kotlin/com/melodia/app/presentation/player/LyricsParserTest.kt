@@ -68,4 +68,16 @@ class LyricsParserTest {
         assertEquals(null, atLastLine?.secondaryLine)
         assertTrue(atLastLine?.isCurrentLineActive ?: false)
     }
+
+    @Test
+    fun resolveSeekPositionMs_returnsTimestampForSyncedLines_andNullForUnsyncedOrOutOfRange() {
+        val synced = parseLyrics("[00:04.474]In the silence\n[00:07.208]That all covers")
+        assertEquals(4474L, resolveSeekPositionMs(synced, 0))
+        assertEquals(7208L, resolveSeekPositionMs(synced, 1))
+        assertEquals(null, resolveSeekPositionMs(synced, 2))
+        assertEquals(null, resolveSeekPositionMs(synced, -1))
+
+        val plain = parseLyrics("Line one\nLine two")
+        assertEquals(null, resolveSeekPositionMs(plain, 0))
+    }
 }

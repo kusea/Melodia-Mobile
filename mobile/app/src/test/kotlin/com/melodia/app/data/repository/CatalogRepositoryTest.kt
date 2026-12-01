@@ -117,7 +117,12 @@ private class FakeCatalogDataSource : CatalogDataSource {
     var appendHistoryCalls = 0
     var clearHistoryCalls = 0
     var recordQualifiedPlayCalls = 0
+    var refreshCatalogCalls = 0
     var lastQualifiedPlayTriple: Triple<String, String, String>? = null
+
+    override suspend fun refreshCatalog() {
+        refreshCatalogCalls++
+    }
 
     override fun observeSongs(): Flow<List<Song>> = songsFlow.asStateFlow()
     override fun observeArtists(): Flow<List<Artist>> = artistsFlow.asStateFlow()
@@ -394,5 +399,11 @@ class CatalogRepositoryTest {
         authRepo.userFlow.value = User("guest_1", "guest@melodia.local", "Guest", isGuest = true)
         catalogRepository.clearListeningHistory()
         assertEquals(1, dataSource.clearHistoryCalls)
+    }
+
+    @Test
+    fun refreshCatalog_delegatesToDataSource() = runTest {
+        catalogRepository.refreshCatalog()
+        assertEquals(1, dataSource.refreshCatalogCalls)
     }
 }
