@@ -3,6 +3,7 @@ package com.melodia.app.di
 import android.content.Context
 import com.melodia.app.data.local.downloads.LocalDownloadStore
 import com.melodia.app.data.local.network.NetworkMonitor
+import com.melodia.app.data.local.preferences.PlaybackQueueStore
 import com.melodia.app.data.local.preferences.SettingsDataStore
 import com.melodia.app.data.local.security.TokenStore
 import com.melodia.app.data.remote.firebase.FirebaseAuthGateway
@@ -66,6 +67,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             authGateway = FirebaseAuthGateway(FirebaseProvider.auth, FirebaseProvider.firestore),
             onLogoutCleanup = {
                 downloadRepository.clearAllDownloads()
+                playerRepository.clearQueue()
             }
         )
     }
@@ -78,12 +80,16 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             catalogRepository = catalogRepository
         )
     }
+    private val playbackQueueStore: PlaybackQueueStore by lazy {
+        PlaybackQueueStore(File(context.filesDir, "melodia_queue"))
+    }
     override val playerRepository: PlayerRepository by lazy {
         PlayerRepositoryImpl(
             context = context,
             authRepository = authRepository,
             catalogRepository = catalogRepository,
-            resolveLocalEncryptedPath = localDownloadStore::getLocalFilePath
+            resolveLocalEncryptedPath = localDownloadStore::getLocalFilePath,
+            playbackQueueStore = playbackQueueStore
         )
     }
 }

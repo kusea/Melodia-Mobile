@@ -200,7 +200,7 @@ fun MelodiaAppRoot(container: AppContainer) {
     )
     val activeSong = currentSong?.let { cur -> allSongs.find { it.id == cur.id } ?: cur }
 
-    val playWithOfflineGuard: (Song, List<Song>) -> Unit = { song, queue ->
+    val runIfPlayable: (Song, () -> Unit) -> Unit = { song, onPlayable ->
         val isAvailableOffline = song.isDownloaded || downloadedSongs.any { it.id == song.id }
         if ((isOfflineModeOnly || !isOnline) && !isAvailableOffline) {
             scope.launch {
@@ -213,6 +213,12 @@ fun MelodiaAppRoot(container: AppContainer) {
                 )
             }
         } else {
+            onPlayable()
+        }
+    }
+
+    val playWithOfflineGuard: (Song, List<Song>) -> Unit = { song, queue ->
+        runIfPlayable(song) {
             container.playerRepository.playSong(song, queue)
         }
     }
@@ -890,7 +896,14 @@ fun MelodiaAppRoot(container: AppContainer) {
                     playlistPickerSongId = id
                 }
             },
-            onPlayNext = { song -> playWithOfflineGuard(song, listOf(song)) },
+            onPlayNext = { song ->
+                runIfPlayable(song) {
+                    container.playerRepository.playNext(song)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Added \"${song.title}\" to play next")
+                    }
+                }
+            },
             onDownload = { song ->
                 scope.launch {
                     if (currentUser?.isGuest != false) {
@@ -1053,7 +1066,10 @@ fun MelodiaAppRoot(container: AppContainer) {
             onSongClick = { song -> playWithOfflineGuard(song, currentQueue) },
             onRemoveFromQueue = { index -> container.playerRepository.removeFromQueue(index) },
             onClearQueue = { container.playerRepository.clearQueue() },
-            onShuffleRemaining = { container.playerRepository.toggleShuffle() }
+            onShuffleRemaining = { container.playerRepository.toggleShuffle() },
+            onReorderQueue = { fromIndex, toIndex ->
+                container.playerRepository.reorderQueue(fromIndex, toIndex)
+            }
         )
     }
 

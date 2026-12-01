@@ -94,6 +94,49 @@ object PlaybackPolicy {
         return mutable
     }
 
+    /**
+     * Inserts [nextSong] immediately after [currentSongId] in [queue].
+     * Leaves the queue unchanged if [nextSong] is already the active track, and removes any
+     * prior occurrence elsewhere in [queue] before inserting at `activeIndex + 1`.
+     */
+    fun insertPlayNext(queue: List<Song>, currentSongId: String?, nextSong: Song): List<Song> {
+        if (queue.isEmpty()) return listOf(nextSong)
+        if (nextSong.id == currentSongId) return queue
+
+        val withoutDuplicate = queue.filterNot { it.id == nextSong.id }.toMutableList()
+        val activeIndex = currentSongId?.let { id -> withoutDuplicate.indexOfFirst { it.id == id } } ?: -1
+        val insertIndex = if (activeIndex >= 0) activeIndex + 1 else 0
+        withoutDuplicate.add(insertIndex, nextSong)
+        return withoutDuplicate
+    }
+
+    data class QueueRemovalResult(
+        val queue: List<Song>,
+        val currentSongId: String?
+    )
+
+    /**
+     * Removes the item at [index] when valid and resolves the next active track id if the
+     * active song itself was removed.
+     */
+    fun removeFromQueue(
+        queue: List<Song>,
+        index: Int,
+        currentSongId: String?
+    ): QueueRemovalResult {
+        if (index !in queue.indices) {
+            return QueueRemovalResult(queue, currentSongId)
+        }
+        val removed = queue[index]
+        val updated = queue.toMutableList().apply { removeAt(index) }
+        val nextCurrentId = when {
+            updated.isEmpty() -> null
+            removed.id == currentSongId -> updated[index.coerceAtMost(updated.lastIndex)].id
+            else -> currentSongId
+        }
+        return QueueRemovalResult(updated, nextCurrentId)
+    }
+
     fun resolvePlaybackUri(song: Song, localEncryptedPath: String?): String {
         return if (!localEncryptedPath.isNullOrBlank()) {
             "melodia-enc://$localEncryptedPath"

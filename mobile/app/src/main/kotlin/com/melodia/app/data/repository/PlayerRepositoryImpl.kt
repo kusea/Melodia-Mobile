@@ -3,6 +3,7 @@ package com.melodia.app.data.repository
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -11,6 +12,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.melodia.app.data.local.preferences.PersistedPlaybackQueue
+import com.melodia.app.data.local.preferences.PersistedSong
+import com.melodia.app.data.local.preferences.PlaybackQueueStore
 import com.melodia.app.domain.model.SleepTimerConfig
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.AuthRepository
@@ -35,6 +39,7 @@ class PlayerRepositoryImpl(
     private val authRepository: AuthRepository,
     private val catalogRepository: CatalogRepository,
     private val resolveLocalEncryptedPath: (String) -> String? = { null },
+    private val playbackQueueStore: PlaybackQueueStore? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
 ) : PlayerRepository {
@@ -81,9 +86,34 @@ class PlayerRepositoryImpl(
     private var progressTrackingJob: Job? = null
     private var sleepTimerJob: Job? = null
     private val qualifiedPlayTracker = QualifiedPlayTracker()
+    private val persistenceLock = Any()
+    private var persistenceGeneration = 0L
 
     init {
+        restorePersistedQueue()
         connectController()
+    }
+
+    private fun restorePersistedQueue() {
+        val store = playbackQueueStore ?: return
+        if (_currentSong.value != null) return
+        val persisted = runCatching { store.load() }.getOrNull() ?: return
+        val restoredQueue = persisted.queue.map(PersistedSong::toSong)
+        if (restoredQueue.isEmpty()) return
+
+        val restoredOriginal = persisted.originalQueue
+            .map(PersistedSong::toSong)
+            .ifEmpty { restoredQueue }
+        val restoredSong = persisted.currentSongId
+            ?.let { targetId -> restoredQueue.find { it.id == targetId } }
+            ?: restoredQueue.first()
+
+        originalQueue = restoredOriginal
+        _currentQueue.value = restoredQueue
+        _currentSong.value = restoredSong
+        _isShuffleEnabled.value = persisted.isShuffleEnabled
+        _repeatMode.value = persisted.repeatMode
+        _isPlaying.value = false
     }
 
     private fun connectController() {
@@ -129,6 +159,7 @@ class PlayerRepositoryImpl(
                                     _durationMs.value = controller.duration.coerceAtLeast(0L)
                                     _guestPreviewReached.value = false
                                     qualifiedPlayTracker.startSession(transitionedSong.id)
+                                    persistQueueState()
 
                                     scope.launch(Dispatchers.IO) {
                                         val user = authRepository.getCurrentUser().firstOrNull()
@@ -186,8 +217,20 @@ class PlayerRepositoryImpl(
                             }
                         }
                     })
-                    pendingPlayAction?.invoke()
-                    pendingPlayAction = null
+                    if (pendingPlayAction != null) {
+                        pendingPlayAction?.invoke()
+                        pendingPlayAction = null
+                    } else if (_currentQueue.value.isNotEmpty() && controller.mediaItemCount == 0) {
+                        val restoredQueue = _currentQueue.value
+                        val startIndex = _currentSong.value
+                            ?.let { active -> restoredQueue.indexOfFirst { it.id == active.id } }
+                            ?.takeIf { it >= 0 }
+                            ?: 0
+                        controller.setMediaItems(restoredQueue.map(::buildMediaItem), startIndex, 0L)
+                        controller.prepare()
+                        controller.pause()
+                        _isPlaying.value = false
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context)
@@ -265,6 +308,7 @@ class PlayerRepositoryImpl(
         _guestPreviewReached.value = false
         _playbackError.value = null
         qualifiedPlayTracker.startSession(song.id)
+        persistQueueState()
 
         scope.launch(Dispatchers.IO) {
             val user = authRepository.getCurrentUser().firstOrNull()
@@ -294,6 +338,86 @@ class PlayerRepositoryImpl(
             startPlayback()
         } else {
             pendingPlayAction = startPlayback
+        }
+    }
+
+    override fun playNext(song: Song) {
+        val existingQueue = _currentQueue.value
+        val activeSong = _currentSong.value
+        if (existingQueue.isEmpty() || activeSong == null) {
+            playSong(song, listOf(song))
+            return
+        }
+        if (song.id == activeSong.id) return
+
+        val updatedQueue = PlaybackPolicy.insertPlayNext(existingQueue, activeSong.id, song)
+        if (updatedQueue == existingQueue) return
+
+        originalQueue = if (_isShuffleEnabled.value) {
+            if (originalQueue.any { it.id == song.id }) {
+                originalQueue
+            } else {
+                PlaybackPolicy.insertPlayNext(originalQueue, activeSong.id, song)
+            }
+        } else {
+            updatedQueue
+        }
+        _currentQueue.value = updatedQueue
+        applySingleSongQueueMutation(song, existingQueue, updatedQueue)
+        persistQueueState()
+    }
+
+    override fun addToQueue(song: Song) {
+        val existingQueue = _currentQueue.value
+        if (existingQueue.isEmpty() || _currentSong.value == null) {
+            playSong(song, listOf(song))
+            return
+        }
+        val activeId = _currentSong.value?.id
+        if (song.id == activeId && existingQueue.any { it.id == song.id }) return
+
+        val existingIndex = existingQueue.indexOfFirst { it.id == song.id }
+        val updatedQueue = if (existingIndex >= 0) {
+            PlaybackPolicy.reorderQueue(existingQueue, existingIndex, existingQueue.lastIndex)
+        } else {
+            existingQueue + song
+        }
+        if (updatedQueue == existingQueue) return
+
+        originalQueue = if (_isShuffleEnabled.value) {
+            if (originalQueue.any { it.id == song.id }) originalQueue else originalQueue + song
+        } else {
+            updatedQueue
+        }
+        _currentQueue.value = updatedQueue
+        applySingleSongQueueMutation(song, existingQueue, updatedQueue)
+        persistQueueState()
+    }
+
+    private fun applySingleSongQueueMutation(
+        song: Song,
+        existingQueue: List<Song>,
+        updatedQueue: List<Song>
+    ) {
+        val controller = mediaController ?: return
+        if (controller.mediaItemCount != existingQueue.size) {
+            syncQueuePreservingActiveItem(updatedQueue)
+            return
+        }
+        val occurrences = existingQueue.count { it.id == song.id }
+        val existingIndex = existingQueue.indexOfFirst { it.id == song.id }
+        val targetIndex = updatedQueue.indexOfLast { it.id == song.id }
+        when {
+            occurrences == 1 && updatedQueue.size == existingQueue.size &&
+                existingIndex >= 0 && targetIndex >= 0 -> {
+                if (existingIndex != targetIndex) {
+                    controller.moveMediaItem(existingIndex, targetIndex)
+                }
+            }
+            occurrences == 0 && updatedQueue.size == existingQueue.size + 1 && targetIndex >= 0 -> {
+                controller.addMediaItem(targetIndex, buildMediaItem(song))
+            }
+            else -> syncQueuePreservingActiveItem(updatedQueue)
         }
     }
 
@@ -397,12 +521,14 @@ class PlayerRepositoryImpl(
             _currentQueue.value = restored
             syncQueuePreservingActiveItem(restored)
         }
+        persistQueueState()
     }
 
     override fun toggleRepeat() {
         val next = PlaybackPolicy.nextRepeatMode(_repeatMode.value)
         _repeatMode.value = next
         mediaController?.repeatMode = mapRepeatMode(next)
+        persistQueueState()
     }
 
     override fun reorderQueue(fromIndex: Int, toIndex: Int) {
@@ -419,24 +545,39 @@ class PlayerRepositoryImpl(
             ) {
                 controller.moveMediaItem(fromIndex, toIndex)
             }
+            persistQueueState()
         }
     }
 
     override fun removeFromQueue(index: Int) {
-        val list = _currentQueue.value.toMutableList()
-        if (index in list.indices) {
-            val removed = list.removeAt(index)
-            _currentQueue.value = list
+        val previousQueue = _currentQueue.value
+        val result = PlaybackPolicy.removeFromQueue(
+            queue = previousQueue,
+            index = index,
+            currentSongId = _currentSong.value?.id
+        )
+        if (result.queue == previousQueue) return
+
+        val removed = previousQueue[index]
+        _currentQueue.value = result.queue
+        if (result.queue.none { it.id == removed.id }) {
             originalQueue = originalQueue.filterNot { it.id == removed.id }
-            val controller = mediaController
-            if (controller != null && index in 0 until controller.mediaItemCount) {
-                controller.removeMediaItem(index)
-            }
-            if (list.isEmpty()) {
-                _currentSong.value = null
-                _isPlaying.value = false
-            }
         }
+        _currentSong.value = result.currentSongId?.let { nextId ->
+            result.queue.find { it.id == nextId }
+        }
+        val controller = mediaController
+        if (controller != null && index in 0 until controller.mediaItemCount) {
+            controller.removeMediaItem(index)
+        }
+        if (result.queue.isEmpty()) {
+            _currentSong.value = null
+            _isPlaying.value = false
+            _isBuffering.value = false
+            _currentPositionMs.value = 0L
+            _durationMs.value = 0L
+        }
+        persistQueueState()
     }
 
     override fun clearQueue() {
@@ -447,7 +588,46 @@ class PlayerRepositoryImpl(
         _currentSong.value = null
         _isPlaying.value = false
         _isBuffering.value = false
-        mediaController?.clearMediaItems()
+        _currentPositionMs.value = 0L
+        _durationMs.value = 0L
+        synchronized(persistenceLock) {
+            persistenceGeneration++
+            playbackQueueStore?.clear()
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            mediaController?.clearMediaItems()
+        } else {
+            scope.launch(Dispatchers.Main.immediate) {
+                mediaController?.clearMediaItems()
+            }
+        }
+    }
+
+    private fun persistQueueState() {
+        val store = playbackQueueStore ?: return
+        val queue = _currentQueue.value
+        val snapshot = if (queue.isEmpty()) {
+            null
+        } else {
+            PersistedPlaybackQueue(
+                queue = queue.map(PersistedSong::fromSong),
+                originalQueue = originalQueue.map(PersistedSong::fromSong),
+                currentSongId = _currentSong.value?.id,
+                isShuffleEnabled = _isShuffleEnabled.value,
+                repeatMode = _repeatMode.value
+            )
+        }
+        val gen = synchronized(persistenceLock) { ++persistenceGeneration }
+        scope.launch(Dispatchers.IO) {
+            synchronized(persistenceLock) {
+                if (gen != persistenceGeneration) return@synchronized
+                if (snapshot == null) {
+                    store.clear()
+                } else {
+                    runCatching { store.save(snapshot) }
+                }
+            }
+        }
     }
 
     private fun buildMediaItem(song: Song): MediaItem {

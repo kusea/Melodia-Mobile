@@ -181,4 +181,96 @@ class PlayerLogicTest {
         assertFalse(tracker.onPlaybackProgress("s_01", deltaMs = 60_000L, durationMs = 180_000L))
         assertEquals(PlaybackPolicy.MAX_PROGRESS_TICK_DELTA_MS, tracker.currentAccumulatedMs())
     }
+
+    @Test
+    fun insertPlayNext_placesSongImmediatelyAfterActiveTrack_andHandlesDuplicateMove() {
+        val s1 = sampleSong("s1")
+        val s2 = sampleSong("s2")
+        val s3 = sampleSong("s3")
+        val s4 = sampleSong("s4")
+
+        val afterInsert = PlaybackPolicy.insertPlayNext(
+            queue = listOf(s1, s2, s3),
+            currentSongId = "s1",
+            nextSong = s4
+        )
+        assertEquals(listOf("s1", "s4", "s2", "s3"), afterInsert.map { it.id })
+
+        val afterMove = PlaybackPolicy.insertPlayNext(
+            queue = afterInsert,
+            currentSongId = "s1",
+            nextSong = s3
+        )
+        assertEquals(listOf("s1", "s3", "s4", "s2"), afterMove.map { it.id })
+
+        val unchangedWhenActive = PlaybackPolicy.insertPlayNext(
+            queue = afterMove,
+            currentSongId = "s1",
+            nextSong = s1
+        )
+        assertEquals(listOf("s1", "s3", "s4", "s2"), unchangedWhenActive.map { it.id })
+
+        val movedEarlierToNext = PlaybackPolicy.insertPlayNext(
+            queue = listOf(s1, s2, s3),
+            currentSongId = "s2",
+            nextSong = s1
+        )
+        assertEquals(listOf("s2", "s1", "s3"), movedEarlierToNext.map { it.id })
+
+        val fromEmpty = PlaybackPolicy.insertPlayNext(
+            queue = emptyList(),
+            currentSongId = null,
+            nextSong = s4
+        )
+        assertEquals(listOf("s4"), fromEmpty.map { it.id })
+    }
+
+    @Test
+    fun removeFromQueue_andReorder_maintainValidIndicesOnEmptyOrSingleItem() {
+        val s1 = sampleSong("s1")
+        val s2 = sampleSong("s2")
+        val s3 = sampleSong("s3")
+
+        val emptyRemoved = PlaybackPolicy.removeFromQueue(emptyList(), index = 0, currentSongId = null)
+        assertTrue(emptyRemoved.queue.isEmpty())
+        assertEquals(null, emptyRemoved.currentSongId)
+        assertTrue(PlaybackPolicy.reorderQueue(emptyList(), 0, 0).isEmpty())
+
+        val single = listOf(s1)
+        assertEquals(listOf("s1"), PlaybackPolicy.reorderQueue(single, 0, 0).map { it.id })
+        assertEquals(listOf("s1"), PlaybackPolicy.reorderQueue(single, 0, 1).map { it.id })
+        assertEquals(listOf("s1"), PlaybackPolicy.reorderQueue(single, -1, 0).map { it.id })
+
+        val outOfBoundsSingle = PlaybackPolicy.removeFromQueue(single, index = 1, currentSongId = "s1")
+        assertEquals(listOf("s1"), outOfBoundsSingle.queue.map { it.id })
+        assertEquals("s1", outOfBoundsSingle.currentSongId)
+
+        val removedSingle = PlaybackPolicy.removeFromQueue(single, index = 0, currentSongId = "s1")
+        assertTrue(removedSingle.queue.isEmpty())
+        assertEquals(null, removedSingle.currentSongId)
+
+        val removedActiveFirst = PlaybackPolicy.removeFromQueue(
+            queue = listOf(s1, s2, s3),
+            index = 0,
+            currentSongId = "s1"
+        )
+        assertEquals(listOf("s2", "s3"), removedActiveFirst.queue.map { it.id })
+        assertEquals("s2", removedActiveFirst.currentSongId)
+
+        val removedActiveLast = PlaybackPolicy.removeFromQueue(
+            queue = listOf(s1, s2, s3),
+            index = 2,
+            currentSongId = "s3"
+        )
+        assertEquals(listOf("s1", "s2"), removedActiveLast.queue.map { it.id })
+        assertEquals("s2", removedActiveLast.currentSongId)
+
+        val removedNonActive = PlaybackPolicy.removeFromQueue(
+            queue = listOf(s1, s2, s3),
+            index = 0,
+            currentSongId = "s2"
+        )
+        assertEquals(listOf("s2", "s3"), removedNonActive.queue.map { it.id })
+        assertEquals("s2", removedNonActive.currentSongId)
+    }
 }

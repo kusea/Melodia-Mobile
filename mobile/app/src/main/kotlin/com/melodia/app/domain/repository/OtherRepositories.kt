@@ -7,7 +7,9 @@ import com.melodia.app.domain.model.User
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 
+@Serializable
 enum class RepeatMode {
     OFF,
     ALL,
@@ -66,6 +68,8 @@ interface PlayerRepository {
     val playbackError: StateFlow<String?>
 
     fun playSong(song: Song, queue: List<Song> = listOf(song))
+    fun playNext(song: Song)
+    fun addToQueue(song: Song)
     fun dismissGuestPreviewNotice()
     fun dismissPlaybackError()
     fun togglePlayPause()

@@ -2,7 +2,9 @@ package com.melodia.app.presentation.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +19,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Card
@@ -31,20 +32,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.melodia.app.R
 import com.melodia.app.domain.model.Song
-import com.melodia.app.presentation.theme.DarkSurface
-import com.melodia.app.presentation.theme.DarkSurfaceElevated
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
 
@@ -57,9 +73,31 @@ fun QueueSheet(
     onSongClick: (Song) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
     onClearQueue: () -> Unit,
-    onShuffleRemaining: () -> Unit
+    onShuffleRemaining: () -> Unit,
+    onReorderQueue: (Int, Int) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val density = LocalDensity.current
+    val defaultRowHeightPx = remember(density) { with(density) { 64.dp.toPx() } }
+    val rowHeights = remember { mutableStateMapOf<String, Float>() }
+    var draggedKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val itemKeys = remember(queue) {
+        val counts = HashMap<String, Int>(queue.size)
+        queue.map { song ->
+            val count = counts.getOrDefault(song.id, 0)
+            counts[song.id] = count + 1
+            "${song.id}#$count"
+        }
+    }
+
+    LaunchedEffect(itemKeys) {
+        if (draggedKey != null && draggedKey !in itemKeys) {
+            draggedKey = null
+            dragOffsetY = 0f
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -196,15 +234,60 @@ fun QueueSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Queue List
+            val currentItemKeys by rememberUpdatedState(itemKeys)
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                itemsIndexed(queue) { index, song ->
+                itemsIndexed(
+                    items = queue,
+                    key = { index, _ -> itemKeys[index] }
+                ) { index, song ->
+                    val itemKey = itemKeys[index]
+                    val currentIndex by rememberUpdatedState(index)
+                    val isDragging = draggedKey == itemKey
+                    val rowBackground = if (isDragging) {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                    } else {
+                        Color.Transparent
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                shadowElevation = if (isDragging) 8f else 0f
+                            }
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(rowBackground)
+                            .onSizeChanged { size ->
+                                if (size.height > 0) {
+                                    rowHeights[itemKey] = size.height.toFloat()
+                                }
+                            }
+                            .semantics {
+                                val actions = mutableListOf<CustomAccessibilityAction>()
+                                if (index > 0) {
+                                    actions.add(
+                                        CustomAccessibilityAction("Move Up") {
+                                            onReorderQueue(index, index - 1)
+                                            true
+                                        }
+                                    )
+                                }
+                                if (index < queue.lastIndex) {
+                                    actions.add(
+                                        CustomAccessibilityAction("Move Down") {
+                                            onReorderQueue(index, index + 1)
+                                            true
+                                        }
+                                    )
+                                }
+                                customActions = actions
+                            }
                             .clickable { onSongClick(song) }
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -238,20 +321,72 @@ fun QueueSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { onRemoveFromQueue(index) }) {
+                        IconButton(
+                            onClick = { onRemoveFromQueue(index) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Remove",
+                                contentDescription = "Remove ${song.title} from queue",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Default.DragHandle,
-                            contentDescription = "Reorder",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .pointerInput(itemKey) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            draggedKey = itemKey
+                                            dragOffsetY = 0f
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            if (draggedKey != itemKey) return@detectVerticalDragGestures
+                                            dragOffsetY += dragAmount
+                                            val activeIdx = currentIndex
+                                            val keys = currentItemKeys
+                                            val currentRowHeight =
+                                                (rowHeights[itemKey] ?: defaultRowHeightPx).coerceAtLeast(1f)
+                                            val threshold = currentRowHeight * 0.5f
+                                            if (dragOffsetY > threshold && activeIdx < keys.lastIndex) {
+                                                val nextIdx = activeIdx + 1
+                                                val swappedHeight =
+                                                    (rowHeights[keys[nextIdx]] ?: currentRowHeight).coerceAtLeast(1f)
+                                                onReorderQueue(activeIdx, nextIdx)
+                                                dragOffsetY -= swappedHeight
+                                            } else if (dragOffsetY < -threshold && activeIdx > 0) {
+                                                val prevIdx = activeIdx - 1
+                                                val swappedHeight =
+                                                    (rowHeights[keys[prevIdx]] ?: currentRowHeight).coerceAtLeast(1f)
+                                                onReorderQueue(activeIdx, prevIdx)
+                                                dragOffsetY += swappedHeight
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (draggedKey == itemKey) {
+                                                draggedKey = null
+                                                dragOffsetY = 0f
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            if (draggedKey == itemKey) {
+                                                draggedKey = null
+                                                dragOffsetY = 0f
+                                            }
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DragHandle,
+                                contentDescription = "Reorder ${song.title}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
