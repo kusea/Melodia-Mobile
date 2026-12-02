@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.sp
 import com.melodia.app.R
 import com.melodia.app.presentation.common.ErrorMessageLocalizer
 import com.melodia.app.presentation.common.LanguageTogglePill
+import com.melodia.app.presentation.common.ResponsiveCenteredContainer
+import com.melodia.app.presentation.common.ResponsiveLayoutPolicy
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
@@ -121,13 +123,14 @@ fun AuthScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        ResponsiveCenteredContainer(maxWidth = ResponsiveLayoutPolicy.FORM_MAX_WIDTH_DP.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -556,6 +559,7 @@ fun AuthScreen(
                         )
                     }
                 }
+            }
             }
         }
     }

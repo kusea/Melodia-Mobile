@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -66,6 +68,7 @@ import com.melodia.app.domain.model.SonicChemistryMatch
 import com.melodia.app.domain.repository.CatalogSyncStatus
 import com.melodia.app.presentation.common.ErrorMessageLocalizer
 import com.melodia.app.presentation.common.LanguageTogglePill
+import com.melodia.app.presentation.common.ResponsiveLayoutPolicy
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurface
@@ -118,12 +121,18 @@ fun HomeScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 96.dp)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
+            val quickPickColumns = ResponsiveLayoutPolicy.quickPickColumns(maxWidth.value.toInt())
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = ResponsiveLayoutPolicy.CONTENT_MAX_WIDTH_DP.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 96.dp)
+            ) {
             // Header
             Row(
                 modifier = Modifier
@@ -354,7 +363,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    filteredQuickPicks.chunked(2).forEach { rowSongs ->
+                    filteredQuickPicks.chunked(quickPickColumns).forEach { rowSongs ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -367,7 +376,7 @@ fun HomeScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (rowSongs.size == 1) {
+                            repeat(quickPickColumns - rowSongs.size) {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
@@ -604,6 +613,7 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

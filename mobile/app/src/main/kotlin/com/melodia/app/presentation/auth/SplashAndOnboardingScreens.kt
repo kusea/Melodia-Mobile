@@ -3,6 +3,7 @@ package com.melodia.app.presentation.auth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,10 +14,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudOff
@@ -158,141 +162,149 @@ fun OnboardingScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LanguageTogglePill()
-                TextButton(
-                    onClick = onComplete,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.onboarding_skip),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            HorizontalPager(
-                state = pagerState,
+            val compactHeight = maxHeight < 540.dp
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) { page ->
-                val slide = onboardingSlides[page]
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxSize()
+                    .widthIn(max = 520.dp)
+                    .padding(horizontal = 24.dp, vertical = if (compactHeight) 12.dp else 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(112.dp)
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(slide.accent.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
+                    LanguageTogglePill()
+                    TextButton(
+                        onClick = onComplete,
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(
-                            imageVector = slide.icon,
-                            contentDescription = null,
-                            tint = slide.accent,
-                            modifier = Modifier.size(56.dp)
+                        Text(
+                            text = stringResource(R.string.onboarding_skip),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(28.dp))
-
-                    Text(
-                        text = stringResource(slide.tagRes),
-                        color = slide.accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
-                        modifier = Modifier
-                            .background(slide.accent.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = stringResource(slide.titleRes),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = stringResource(slide.descriptionRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
                 }
-            }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 20.dp)
-            ) {
-                repeat(onboardingSlides.size) { index ->
-                    val active = pagerState.currentPage == index
-                    Box(
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) { page ->
+                    val slide = onboardingSlides[page]
+                    Column(
                         modifier = Modifier
-                            .height(8.dp)
-                            .width(if (active) 24.dp else 8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (active) NeonViolet
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (compactHeight) 72.dp else 112.dp)
+                                .clip(RoundedCornerShape(if (compactHeight) 18.dp else 28.dp))
+                                .background(slide.accent.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = slide.icon,
+                                contentDescription = null,
+                                tint = slide.accent,
+                                modifier = Modifier.size(if (compactHeight) 38.dp else 56.dp)
                             )
+                        }
+
+                        Spacer(modifier = Modifier.height(if (compactHeight) 14.dp else 28.dp))
+
+                        Text(
+                            text = stringResource(slide.tagRes),
+                            color = slide.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp,
+                            modifier = Modifier
+                                .background(slide.accent.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(if (compactHeight) 10.dp else 16.dp))
+
+                        Text(
+                            text = stringResource(slide.titleRes),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = stringResource(slide.descriptionRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(vertical = if (compactHeight) 10.dp else 20.dp)
+                ) {
+                    repeat(onboardingSlides.size) { index ->
+                        val active = pagerState.currentPage == index
+                        Box(
+                            modifier = Modifier
+                                .height(8.dp)
+                                .width(if (active) 24.dp else 8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) NeonViolet
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                                )
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        if (isLastPage) {
+                            onComplete()
+                        } else {
+                            scope.launch {
+                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .height(52.dp)
+                ) {
+                    Text(
+                        text = if (isLastPage) {
+                            stringResource(R.string.onboarding_get_started)
+                        } else {
+                            stringResource(R.string.onboarding_next)
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
                     )
                 }
-            }
 
-            Button(
-                onClick = {
-                    if (isLastPage) {
-                        onComplete()
-                    } else {
-                        scope.launch {
-                            pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                        }
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = NeonViolet),
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .height(52.dp)
-            ) {
-                Text(
-                    text = if (isLastPage) {
-                        stringResource(R.string.onboarding_get_started)
-                    } else {
-                        stringResource(R.string.onboarding_next)
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
+                Spacer(modifier = Modifier.height(if (compactHeight) 4.dp else 12.dp))
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }

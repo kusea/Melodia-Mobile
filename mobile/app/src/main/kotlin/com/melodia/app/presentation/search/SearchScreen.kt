@@ -68,6 +68,7 @@ import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.CatalogSyncStatus
 import com.melodia.app.presentation.common.ErrorMessageLocalizer
 import com.melodia.app.presentation.common.LanguageTogglePill
+import com.melodia.app.presentation.common.ResponsiveCenteredContainer
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
@@ -176,11 +177,12 @@ fun SearchScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 80.dp)
-        ) {
+        ResponsiveCenteredContainer {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 80.dp)
+            ) {
             // Search Input Header
             Column(
                 modifier = Modifier
@@ -786,6 +788,7 @@ fun SearchScreen(
                     }
                 }
             }
+        }
         }
     }
 }

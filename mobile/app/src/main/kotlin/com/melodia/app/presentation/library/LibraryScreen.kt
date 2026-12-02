@@ -69,6 +69,7 @@ import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.LanguageTogglePill
+import com.melodia.app.presentation.common.ResponsiveCenteredContainer
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
@@ -113,11 +114,12 @@ fun LibraryScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 80.dp)
-        ) {
+        ResponsiveCenteredContainer {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 80.dp)
+            ) {
             // Header
             Row(
                 modifier = Modifier
@@ -565,6 +567,7 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
         }
     }
 

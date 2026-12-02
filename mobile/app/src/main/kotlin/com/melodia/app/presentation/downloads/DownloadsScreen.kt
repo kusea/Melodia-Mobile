@@ -66,6 +66,7 @@ import com.melodia.app.domain.model.DownloadTask
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.StorageInfo
 import com.melodia.app.presentation.common.LanguageTogglePill
+import com.melodia.app.presentation.common.ResponsiveCenteredContainer
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
@@ -102,11 +103,12 @@ fun DownloadsScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 80.dp)
-        ) {
+        ResponsiveCenteredContainer {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 80.dp)
+            ) {
             if (isStandaloneOfflineMode) {
                 item {
                     Row(
@@ -597,6 +599,7 @@ fun DownloadsScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -62,6 +62,7 @@ import com.melodia.app.R
 import com.melodia.app.data.local.preferences.AppLocaleManager
 import com.melodia.app.domain.model.User
 import com.melodia.app.presentation.common.LanguageTogglePill
+import com.melodia.app.presentation.common.ResponsiveCenteredContainer
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
@@ -120,12 +121,13 @@ fun SettingsScreen(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 80.dp)
-        ) {
+        ResponsiveCenteredContainer {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 80.dp)
+            ) {
             // Top Bar
             Row(
                 modifier = Modifier
@@ -594,6 +596,7 @@ fun SettingsScreen(
                     color = Color(0xFF71717A)
                 )
             }
+        }
         }
     }
 
