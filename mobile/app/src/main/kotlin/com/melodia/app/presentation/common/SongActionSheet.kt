@@ -100,9 +100,9 @@ fun SongActionSheet(
                     )
                     Text(
                         text = if (song.isLossless) {
-                            "Lossless FLAC • ${song.bitrateKbps} kbps"
+                            stringResource(R.string.song_lossless_detail, song.bitrateKbps)
                         } else {
-                            "High Quality • ${song.bitrateKbps} kbps"
+                            stringResource(R.string.song_hq_detail, song.bitrateKbps)
                         },
                         color = HiResGold,
                         fontSize = 11.sp,

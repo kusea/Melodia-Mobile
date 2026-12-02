@@ -14,6 +14,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.melodia.app.MainActivity
+import com.melodia.app.R
 import com.melodia.app.data.local.downloads.DownloadGuardPolicy
 import com.melodia.app.data.local.downloads.DownloadedSongRecord
 import com.melodia.app.data.local.downloads.LocalDownloadStore
@@ -200,29 +201,38 @@ class DownloadWorker(
                 encryptTempFile.delete()
             }
             rawPartFile.delete()
-            store.removePausedTask(songId)
 
-            store.saveRecord(
-                DownloadedSongRecord(
-                    songId = songId,
-                    title = title,
-                    artist = artist,
-                    artistId = inputData.getString(KEY_ARTIST_ID).orEmpty(),
-                    album = inputData.getString(KEY_ALBUM).orEmpty(),
-                    albumId = inputData.getString(KEY_ALBUM_ID).orEmpty(),
-                    durationSec = inputData.getInt(KEY_DURATION_SEC, 0),
-                    audioUrl = audioUrl,
-                    coverUrl = coverUrl,
-                    isLossless = inputData.getBoolean(KEY_IS_LOSSLESS, true),
-                    bitrateKbps = inputData.getInt(KEY_BITRATE_KBPS, 320),
-                    lyrics = inputData.getString(KEY_LYRICS),
-                    playCount = inputData.getLong(KEY_PLAY_COUNT, 0L),
-                    encryptedFilePath = targetFile.absolutePath,
-                    sizeBytes = targetFile.length(),
-                    downloadedAtEpochMs = System.currentTimeMillis()
-                )
+            val record = DownloadedSongRecord(
+                songId = songId,
+                title = title,
+                artist = artist,
+                artistId = inputData.getString(KEY_ARTIST_ID).orEmpty(),
+                album = inputData.getString(KEY_ALBUM).orEmpty(),
+                albumId = inputData.getString(KEY_ALBUM_ID).orEmpty(),
+                durationSec = inputData.getInt(KEY_DURATION_SEC, 0),
+                audioUrl = audioUrl,
+                coverUrl = coverUrl,
+                isLossless = inputData.getBoolean(KEY_IS_LOSSLESS, true),
+                bitrateKbps = inputData.getInt(KEY_BITRATE_KBPS, 320),
+                lyrics = inputData.getString(KEY_LYRICS),
+                playCount = inputData.getLong(KEY_PLAY_COUNT, 0L),
+                encryptedFilePath = targetFile.absolutePath,
+                sizeBytes = targetFile.length(),
+                downloadedAtEpochMs = System.currentTimeMillis()
             )
-            showFinalNotification(songId, "Download complete", "$title • $artist", isError = false)
+            if (!store.saveRecordIfActive(record, startGen)) {
+                targetFile.delete()
+                encryptTempFile.delete()
+                rawPartFile.delete()
+                cancelNotification(songId)
+                return Result.failure()
+            }
+            showFinalNotification(
+                songId,
+                applicationContext.getString(R.string.download_notif_complete_title),
+                "$title • $artist",
+                isError = false
+            )
             Result.success()
         } catch (ce: CancellationException) {
             encryptTempFile.delete()
@@ -239,7 +249,12 @@ class DownloadWorker(
             encryptTempFile.delete()
             rawPartFile.delete()
             store.removePausedTask(songId)
-            showFinalNotification(songId, "Download failed", title, isError = true)
+            showFinalNotification(
+                songId,
+                applicationContext.getString(R.string.download_notif_failed_title),
+                title,
+                isError = true
+            )
             Result.failure()
         }
     }
@@ -282,7 +297,7 @@ class DownloadWorker(
     }
 
     private fun notificationIdFor(songId: String): Int =
-        (songId.hashCode() and 0x7FFFFFFF) + 2000
+        (songId.hashCode() and 0x3FFFFFFF) + 2000
 
     private fun canPostNotifications(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -302,7 +317,7 @@ class DownloadWorker(
             if (existing == null) {
                 val channel = NotificationChannel(
                     DOWNLOAD_CHANNEL_ID,
-                    "Melodia Downloads",
+                    applicationContext.getString(R.string.download_notif_channel_name),
                     NotificationManager.IMPORTANCE_LOW
                 )
                 manager.createNotificationChannel(channel)
@@ -339,8 +354,14 @@ class DownloadWorker(
         }
         val notification = NotificationCompat.Builder(applicationContext, DOWNLOAD_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Downloading $title")
-            .setContentText(if (indeterminate) "Downloading..." else "$progressPercent%")
+            .setContentTitle(applicationContext.getString(R.string.download_notif_downloading_title, title))
+            .setContentText(
+                if (indeterminate) {
+                    applicationContext.getString(R.string.download_notif_downloading_text)
+                } else {
+                    "$progressPercent%"
+                }
+            )
             .setProgress(100, progressPercent, indeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

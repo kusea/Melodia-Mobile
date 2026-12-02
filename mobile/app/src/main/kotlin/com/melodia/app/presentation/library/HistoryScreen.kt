@@ -31,8 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.melodia.app.R
 import com.melodia.app.domain.model.HistoryEntry
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.SongItemRow
@@ -69,12 +71,12 @@ fun HistoryScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.nav_back),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Text(
-                    text = "Listening History",
+                    text = stringResource(R.string.library_history_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -83,7 +85,7 @@ fun HistoryScreen(
                     IconButton(onClick = { showClearDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Clear listening history",
+                            contentDescription = stringResource(R.string.history_clear_cd),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -99,13 +101,13 @@ fun HistoryScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "No listening history yet",
+                        text = stringResource(R.string.history_empty_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Songs you play while signed in will appear here.",
+                        text = stringResource(R.string.history_empty_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -114,12 +116,17 @@ fun HistoryScreen(
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     dayGroups.forEach { group ->
                         stickyHeader(key = "header_${group.label}") {
+                            val displayLabel = when (group.label) {
+                                "Today" -> stringResource(R.string.history_today)
+                                "Yesterday" -> stringResource(R.string.history_yesterday)
+                                else -> group.label
+                            }
                             Surface(
                                 color = MaterialTheme.colorScheme.background,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = group.label,
+                                    text = displayLabel,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = NeonViolet,
                                     modifier = Modifier
@@ -150,12 +157,12 @@ fun HistoryScreen(
             onDismissRequest = { showClearDialog = false },
             title = {
                 Text(
-                    text = "Clear Listening History",
+                    text = stringResource(R.string.history_clear_title),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Text("Remove all songs from your listening history? This cannot be undone.")
+                Text(stringResource(R.string.history_clear_confirm))
             },
             confirmButton = {
                 Button(
@@ -169,7 +176,7 @@ fun HistoryScreen(
                     ),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Clear")
+                    Text(stringResource(R.string.clear))
                 }
             },
             dismissButton = {
@@ -177,7 +184,7 @@ fun HistoryScreen(
                     onClick = { showClearDialog = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )

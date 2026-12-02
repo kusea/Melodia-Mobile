@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -85,6 +86,7 @@ fun AuthScreen(
     onOpenOfflineDownloads: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var mode by remember { mutableStateOf(AuthMode.SIGN_IN) }
 
     var email by remember { mutableStateOf("") }
@@ -119,7 +121,7 @@ fun AuthScreen(
 
             // Lossless Title Tag
             Text(
-                text = "LOSSLESS HI-FI MASTER",
+                text = stringResource(R.string.splash_tagline),
                 color = HiResGold,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -134,13 +136,13 @@ fun AuthScreen(
             when (mode) {
                 AuthMode.SIGN_IN -> {
                     Text(
-                        text = "Welcome to Melodia",
+                        text = stringResource(R.string.auth_welcome_title),
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Sign in to access your playlists, downloads and favorite artists.",
+                        text = stringResource(R.string.auth_welcome_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -170,7 +172,7 @@ fun AuthScreen(
                                         tint = HiResGold
                                     )
                                     Text(
-                                        text = "No internet connection. Open your saved downloads or reconnect to sign in.",
+                                        text = stringResource(R.string.auth_offline_msg),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -182,7 +184,7 @@ fun AuthScreen(
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                 ) {
-                                    Text("Open Downloads")
+                                    Text(stringResource(R.string.auth_open_downloads))
                                 }
                             }
                         }
@@ -236,9 +238,9 @@ fun AuthScreen(
                     Button(
                         onClick = {
                             if (email.isBlank() || !email.contains("@")) {
-                                localError = "Please enter a valid email address"
+                                localError = context.getString(R.string.auth_err_invalid_email)
                             } else if (password.length < 6) {
-                                localError = "Password must be at least 6 characters"
+                                localError = context.getString(R.string.auth_err_min_password_6)
                             } else {
                                 onLoginSubmit(email.trim(), password)
                             }
@@ -277,9 +279,12 @@ fun AuthScreen(
                     Spacer(modifier = Modifier.height(24.dp))
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Don't have an account? ", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            text = "Sign Up",
+                            text = stringResource(R.string.auth_no_account),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = stringResource(R.string.sign_up),
                             color = NeonViolet,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
@@ -293,13 +298,13 @@ fun AuthScreen(
 
                 AuthMode.SIGN_UP -> {
                     Text(
-                        text = "Tạo tài khoản mới",
+                        text = stringResource(R.string.auth_create_account_title),
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Bắt đầu hành trình âm thanh Hi-Res Lossless chuẩn phòng thu.",
+                        text = stringResource(R.string.auth_create_account_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -313,7 +318,7 @@ fun AuthScreen(
                             localError = null
                             onClearError()
                         },
-                        label = { Text("Tên người dùng") },
+                        label = { Text(stringResource(R.string.auth_username_label)) },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -329,7 +334,7 @@ fun AuthScreen(
                             localError = null
                             onClearError()
                         },
-                        label = { Text("Email") },
+                        label = { Text(stringResource(R.string.auth_email_label)) },
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -345,7 +350,7 @@ fun AuthScreen(
                             localError = null
                             onClearError()
                         },
-                        label = { Text("Mật khẩu (tối thiểu 8 ký tự)") },
+                        label = { Text(stringResource(R.string.auth_password_min8_label)) },
                         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
@@ -368,8 +373,13 @@ fun AuthScreen(
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
                     )
+                    val strengthLabel = if (strengthScore >= 3) {
+                        stringResource(R.string.auth_security_strong)
+                    } else {
+                        stringResource(R.string.auth_security_basic)
+                    }
                     Text(
-                        text = "Độ bảo mật: ${if (strengthScore >= 3) "Mạnh" else "Cơ bản"} ($strengthScore/4)",
+                        text = stringResource(R.string.auth_security_label, strengthLabel, strengthScore),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (strengthScore >= 3) CyanAccent else HiResGold,
                         modifier = Modifier.align(Alignment.Start)
@@ -390,9 +400,9 @@ fun AuthScreen(
                     Button(
                         onClick = {
                             when {
-                                username.isBlank() -> localError = "Vui lòng nhập tên người dùng"
-                                email.isBlank() || !email.contains("@") -> localError = "Email không hợp lệ"
-                                password.length < 8 -> localError = "Mật khẩu phải có ít nhất 8 ký tự"
+                                username.isBlank() -> localError = context.getString(R.string.auth_err_blank_username)
+                                email.isBlank() || !email.contains("@") -> localError = context.getString(R.string.auth_err_invalid_email)
+                                password.length < 8 -> localError = context.getString(R.string.auth_err_min_password_8)
                                 else -> {
                                     localError = null
                                     onClearError()
@@ -407,7 +417,7 @@ fun AuthScreen(
                             .fillMaxWidth()
                             .height(50.dp)
                     ) {
-                        Text("Tiếp tục: Chọn Gu Âm Nhạc", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.auth_continue_genres), fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -416,14 +426,14 @@ fun AuthScreen(
                         onClearError()
                         mode = AuthMode.SIGN_IN
                     }) {
-                        Text("Đã có tài khoản? Đăng nhập ngay", color = NeonViolet)
+                        Text(stringResource(R.string.auth_have_account), color = NeonViolet)
                     }
                 }
 
                 AuthMode.GENRE_PICKER -> {
                     // Figma Page 19: TUNING YOUR SONIC DNA
                     Text(
-                        text = "TUNING YOUR SONIC DNA",
+                        text = stringResource(R.string.auth_sonic_dna_tag),
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
@@ -432,12 +442,12 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Pick 3 or more genres you love",
+                        text = stringResource(R.string.auth_pick_genres_title),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "We'll craft custom daily mixes, underground deep-cuts, and late-night frequencies just for you.",
+                        text = stringResource(R.string.auth_pick_genres_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -515,9 +525,9 @@ fun AuthScreen(
                         } else {
                             Text(
                                 text = if (selectedGenres.size >= requiredGenreCount) {
-                                    "Personalize My Music (${selectedGenres.size})"
+                                    stringResource(R.string.auth_personalize_btn, selectedGenres.size)
                                 } else {
-                                    "Select at least $requiredGenreCount"
+                                    stringResource(R.string.auth_select_at_least, requiredGenreCount)
                                 },
                                 fontWeight = FontWeight.Bold
                             )
@@ -526,7 +536,10 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     TextButton(onClick = { mode = AuthMode.SIGN_UP }) {
-                        Text("Quay lại chỉnh sửa thông tin", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = stringResource(R.string.auth_back_edit_info),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

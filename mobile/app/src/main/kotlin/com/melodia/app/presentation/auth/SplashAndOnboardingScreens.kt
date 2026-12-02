@@ -35,44 +35,47 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.melodia.app.R
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
 import kotlinx.coroutines.launch
 
 private data class OnboardingSlide(
-    val tag: String,
-    val title: String,
-    val description: String,
+    @param:StringRes val tagRes: Int,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val descriptionRes: Int,
     val icon: ImageVector,
     val accent: Color
 )
 
 private val onboardingSlides = listOf(
     OnboardingSlide(
-        tag = "LOSSLESS AUDIO",
-        title = "Adaptive Hi-Res Streaming",
-        description = "Enjoy studio-grade lossless sound that dynamically adapts to your connection without dropouts.",
+        tagRes = R.string.onboarding_slide1_tag,
+        titleRes = R.string.onboarding_slide1_title,
+        descriptionRes = R.string.onboarding_slide1_desc,
         icon = Icons.Default.GraphicEq,
         accent = HiResGold
     ),
     OnboardingSlide(
-        tag = "PLAY ANYWHERE",
-        title = "Offline Encrypted Downloads",
-        description = "Save albums and tracks securely to your device with AES-256 encryption for uninterrupted offline listening.",
+        tagRes = R.string.onboarding_slide2_tag,
+        titleRes = R.string.onboarding_slide2_title,
+        descriptionRes = R.string.onboarding_slide2_desc,
         icon = Icons.Default.CloudOff,
         accent = CyanAccent
     ),
     OnboardingSlide(
-        tag = "SONIC CHEMISTRY",
-        title = "Personalized Discovery & Synced Lyrics",
-        description = "Explore custom daily mixes tuned to your taste and sing along with live time-synced lyrics.",
+        tagRes = R.string.onboarding_slide3_tag,
+        titleRes = R.string.onboarding_slide3_title,
+        descriptionRes = R.string.onboarding_slide3_desc,
         icon = Icons.Default.AutoAwesome,
         accent = NeonViolet
     )
@@ -120,7 +123,7 @@ fun SplashScreen(modifier: Modifier = Modifier) {
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "LOSSLESS HI-FI MASTER",
+                text = stringResource(R.string.splash_tagline),
                 color = HiResGold,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -169,7 +172,7 @@ fun OnboardingScreen(
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = "Skip",
+                        text = stringResource(R.string.onboarding_skip),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -208,7 +211,7 @@ fun OnboardingScreen(
                     Spacer(modifier = Modifier.height(28.dp))
 
                     Text(
-                        text = slide.tag,
+                        text = stringResource(slide.tagRes),
                         color = slide.accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -221,7 +224,7 @@ fun OnboardingScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = slide.title,
+                        text = stringResource(slide.titleRes),
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
@@ -230,7 +233,7 @@ fun OnboardingScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = slide.description,
+                        text = stringResource(slide.descriptionRes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -276,7 +279,11 @@ fun OnboardingScreen(
                     .height(52.dp)
             ) {
                 Text(
-                    text = if (isLastPage) "Get Started" else "Next",
+                    text = if (isLastPage) {
+                        stringResource(R.string.onboarding_get_started)
+                    } else {
+                        stringResource(R.string.onboarding_next)
+                    },
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
                 )

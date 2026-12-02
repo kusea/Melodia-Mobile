@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +139,7 @@ fun ArtistStudioScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -304,9 +306,11 @@ fun ArtistStudioScreen(
                                     } else {
                                         runCatching {
                                             if (!ArtistStudioValidator.canArtistModifySong(editingSong, currentUid, lockedArtistId)) {
-                                                throw SecurityException("This track is admin-managed and cannot be edited.")
+                                                throw SecurityException(context.getString(R.string.artist_studio_err_admin_edit))
                                             }
-                                            val resolvedAlbum = albumName.trim().ifBlank { "Single" }
+                                            val resolvedAlbum = albumName.trim().ifBlank {
+                                                context.getString(R.string.artist_studio_single_default)
+                                            }
                                             val resolvedAlbumId = albumId.trim().ifBlank {
                                                 ArtistStudioValidator.buildAlbumId(resolvedAlbum)
                                             }
@@ -329,14 +333,17 @@ fun ArtistStudioScreen(
                                 }
                                 result.onSuccess { savedId ->
                                     statusMessage = if (editingSong == null) {
-                                        "Published \"$title\" ($savedId)."
+                                        context.getString(R.string.artist_studio_status_published, title, savedId)
                                     } else {
-                                        "Updated \"$title\"."
+                                        context.getString(R.string.artist_studio_status_updated, title)
                                     }
                                     onResetForm()
                                     catalogRepository?.refreshCatalog()
                                 }.onFailure { err ->
-                                    statusMessage = "Failed: ${err.message}"
+                                    statusMessage = context.getString(
+                                        R.string.artist_studio_status_failed,
+                                        err.message.orEmpty()
+                                    )
                                 }
                                 isSaving = false
                             }
@@ -350,16 +357,19 @@ fun ArtistStudioScreen(
                                 } else {
                                     runCatching {
                                         if (!ArtistStudioValidator.canArtistModifySong(song, currentUid, lockedArtistId)) {
-                                            throw SecurityException("This track is admin-managed and cannot be deleted.")
+                                            throw SecurityException(context.getString(R.string.artist_studio_err_admin_delete))
                                         }
                                         fallbackDataSource!!.deleteArtistSong(song.id)
                                     }
                                 }
                                 result.onSuccess {
-                                    statusMessage = "Deleted \"${song.title}\"."
+                                    statusMessage = context.getString(R.string.artist_studio_status_deleted, song.title)
                                     catalogRepository?.refreshCatalog()
                                 }.onFailure { err ->
-                                    statusMessage = "Delete failed: ${err.message}"
+                                    statusMessage = context.getString(
+                                        R.string.artist_studio_status_delete_failed,
+                                        err.message.orEmpty()
+                                    )
                                 }
                                 isSaving = false
                             }
@@ -440,14 +450,17 @@ fun ArtistStudioScreen(
                                 }
                                 result.onSuccess {
                                     statusMessage = if (editingAlbum == null) {
-                                        "Created album \"$title\"."
+                                        context.getString(R.string.artist_studio_status_album_created, title)
                                     } else {
-                                        "Updated album \"$title\"."
+                                        context.getString(R.string.artist_studio_status_album_updated, title)
                                     }
                                     onResetForm()
                                     catalogRepository?.refreshCatalog()
                                 }.onFailure { err ->
-                                    statusMessage = "Failed: ${err.message}"
+                                    statusMessage = context.getString(
+                                        R.string.artist_studio_status_failed,
+                                        err.message.orEmpty()
+                                    )
                                 }
                                 isSaving = false
                             }
@@ -461,16 +474,24 @@ fun ArtistStudioScreen(
                                 } else {
                                     runCatching {
                                         if (!ArtistStudioValidator.canDeleteAlbum(album.id, allSongs)) {
-                                            throw IllegalStateException("Move or delete all tracks in this album before deleting it.")
+                                            throw IllegalStateException(
+                                                context.getString(R.string.artist_studio_err_album_not_empty)
+                                            )
                                         }
                                         fallbackDataSource!!.deleteArtistAlbum(album.id)
                                     }
                                 }
                                 result.onSuccess {
-                                    statusMessage = "Deleted album \"${album.title}\"."
+                                    statusMessage = context.getString(
+                                        R.string.artist_studio_status_album_deleted,
+                                        album.title
+                                    )
                                     catalogRepository?.refreshCatalog()
                                 }.onFailure { err ->
-                                    statusMessage = "Delete failed: ${err.message}"
+                                    statusMessage = context.getString(
+                                        R.string.artist_studio_status_delete_failed,
+                                        err.message.orEmpty()
+                                    )
                                 }
                                 isSaving = false
                             }
@@ -533,10 +554,16 @@ fun ArtistStudioScreen(
                                     }
                                 }
                                 result.onSuccess {
-                                    statusMessage = "Updated artist profile \"$name\"."
+                                    statusMessage = context.getString(
+                                        R.string.artist_studio_status_profile_updated,
+                                        name
+                                    )
                                     catalogRepository?.refreshCatalog()
                                 }.onFailure { err ->
-                                    statusMessage = "Profile update failed: ${err.message}"
+                                    statusMessage = context.getString(
+                                        R.string.artist_studio_status_profile_failed,
+                                        err.message.orEmpty()
+                                    )
                                 }
                                 isSaving = false
                             }
@@ -1195,7 +1222,7 @@ private fun AlbumsStudioTab(
                                 text = stringResource(
                                     R.string.artist_studio_album_meta,
                                     album.releaseYear,
-                                    album.recordLabel.ifBlank { "Independent" },
+                                    album.recordLabel.ifBlank { stringResource(R.string.artist_studio_independent) },
                                     liveTrackCount
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
@@ -1289,6 +1316,7 @@ private fun ProfileStudioTab(
     onSetStatus: (String?) -> Unit,
     onSaveProfile: (Artist, name: String, bio: String, imageUrl: String) -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf(linkedArtist?.name ?: fallbackDisplayName) }
     var bio by remember { mutableStateOf(linkedArtist?.bio.orEmpty()) }
     var imageUrl by remember { mutableStateOf(linkedArtist?.imageUrl.orEmpty()) }
@@ -1390,7 +1418,7 @@ private fun ProfileStudioTab(
         Button(
             onClick = {
                 if (lockedArtistId.isBlank() || linkedArtist == null) {
-                    onSetStatus("Missing linked artist profile.")
+                    onSetStatus(context.getString(R.string.artist_studio_err_missing_profile))
                     return@Button
                 }
                 val err = ArtistStudioValidator.validateArtistProfileInput(
@@ -1446,7 +1474,7 @@ private fun StudioPickerDialog(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    label = { Text("Search by name...") },
+                    label = { Text(stringResource(R.string.artist_studio_search_genres)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

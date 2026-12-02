@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
@@ -81,6 +82,7 @@ fun HomeScreen(
     syncStatus: CatalogSyncStatus = CatalogSyncStatus(),
     onRetrySync: () -> Unit = {},
     onSongClick: (Song) -> Unit,
+    onSongMoreClick: (Song) -> Unit = {},
     onSonicChemistryClick: (List<Song>) -> Unit = {},
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
@@ -148,7 +150,7 @@ fun HomeScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Person,
-                        contentDescription = "Profile",
+                        contentDescription = stringResource(R.string.home_profile_cd),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -161,10 +163,15 @@ fun HomeScreen(
             ) {
                 items(categories) { category ->
                     val isSelected = selectedCategory == category
+                    val categoryLabel = if (category == "All") {
+                        stringResource(R.string.all_filter)
+                    } else {
+                        category
+                    }
                     FilterChip(
                         selected = isSelected,
                         onClick = { selectedCategory = category },
-                        label = { Text(category) },
+                        label = { Text(categoryLabel) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = NeonViolet,
                             selectedLabelColor = Color.White,
@@ -191,7 +198,7 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(
-                            text = "Catalog sync issue",
+                            text = stringResource(R.string.home_sync_issue),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.error
                         )
@@ -207,7 +214,7 @@ fun HomeScreen(
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             shape = RoundedCornerShape(20.dp)
                         ) {
-                            Text("Retry")
+                            Text(stringResource(R.string.retry))
                         }
                     }
                 }
@@ -222,13 +229,13 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(
-                            text = "No music in catalog yet",
+                            text = stringResource(R.string.home_empty_title),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Upload tracks via Admin Studio or the Melodia Web Admin to populate Home.",
+                            text = stringResource(R.string.home_empty_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -260,6 +267,7 @@ fun HomeScreen(
                                 QuickPickCard(
                                     song = song,
                                     onClick = { onSongClick(song) },
+                                    onMoreClick = { onSongMoreClick(song) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -342,7 +350,7 @@ fun HomeScreen(
             // New Releases (Horizontal list)
             if (filteredNewReleases.isNotEmpty()) {
                 Text(
-                    text = "New Releases",
+                    text = stringResource(R.string.home_new_releases),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 20.dp)
@@ -354,35 +362,11 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(filteredNewReleases) { song ->
-                        Column(
-                            modifier = Modifier
-                                .width(140.dp)
-                                .clickable { onSongClick(song) }
-                        ) {
-                            AsyncImage(
-                                model = song.coverUrl,
-                                contentDescription = song.title,
-                                modifier = Modifier
-                                    .size(140.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = song.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        HomeSongCard(
+                            song = song,
+                            onClick = { onSongClick(song) },
+                            onMoreClick = { onSongMoreClick(song) }
+                        )
                     }
                 }
 
@@ -410,35 +394,11 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(filteredJumpBackIn) { song ->
-                        Column(
-                            modifier = Modifier
-                                .width(140.dp)
-                                .clickable { onSongClick(song) }
-                        ) {
-                            AsyncImage(
-                                model = song.coverUrl,
-                                contentDescription = song.title,
-                                modifier = Modifier
-                                    .size(140.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = song.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        HomeSongCard(
+                            song = song,
+                            onClick = { onSongClick(song) },
+                            onMoreClick = { onSongMoreClick(song) }
+                        )
                     }
                 }
 
@@ -489,7 +449,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${playlist.songCount} tracks • ${playlist.creatorName}",
+                                text = stringResource(R.string.library_playlist_meta, playlist.creatorName, playlist.songCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -541,7 +501,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${artist.monthlyListeners} listeners",
+                                text = stringResource(R.string.home_listeners_count, artist.monthlyListeners),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -637,9 +597,65 @@ private fun HomeSkeletonPlaceholders() {
 }
 
 @Composable
+private fun HomeSongCard(
+    song: Song,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(148.dp)
+            .clickable { onClick() }
+    ) {
+        AsyncImage(
+            model = song.coverUrl,
+            contentDescription = song.title,
+            modifier = Modifier
+                .size(148.dp)
+                .clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Crop
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = song.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.song_options),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickPickCard(
     song: Song,
     onClick: () -> Unit,
+    onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -661,17 +677,26 @@ private fun QuickPickCard(
                     .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)),
                 contentScale = ContentScale.Crop
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp)
+                modifier = Modifier.weight(1f)
             )
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.song_options),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

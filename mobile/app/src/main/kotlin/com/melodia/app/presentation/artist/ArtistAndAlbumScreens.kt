@@ -45,10 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.melodia.app.R
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Song
@@ -73,7 +75,7 @@ fun ArtistDetailScreen(
 ) {
     if (artist == null) {
         DetailNotFoundScreen(
-            message = "Artist not found",
+            message = stringResource(R.string.artist_not_found),
             onBack = onBack,
             modifier = modifier
         )
@@ -115,7 +117,7 @@ fun ArtistDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.nav_back),
                             tint = Color.White
                         )
                     }
@@ -129,14 +131,18 @@ fun ArtistDetailScreen(
                         if (artist.isVerified) {
                             Icon(
                                 imageVector = Icons.Default.Verified,
-                                contentDescription = "Verified",
+                                contentDescription = stringResource(R.string.verified),
                                 tint = CyanAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
                         Text(
-                            text = if (artist.isVerified) "VERIFIED ARTIST" else "ARTIST",
+                            text = if (artist.isVerified) {
+                                stringResource(R.string.artist_verified_tag)
+                            } else {
+                                stringResource(R.string.artist_tag)
+                            },
                             color = CyanAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -150,7 +156,7 @@ fun ArtistDetailScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${artist.monthlyListeners} Monthly Listeners",
+                        text = stringResource(R.string.monthly_listeners, artist.monthlyListeners),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -164,7 +170,7 @@ fun ArtistDetailScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Following")
+                            Text(stringResource(R.string.following))
                         }
                     } else {
                         Button(
@@ -173,7 +179,7 @@ fun ArtistDetailScreen(
                             shape = RoundedCornerShape(20.dp),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Follow")
+                            Text(stringResource(R.string.follow))
                         }
                     }
                 }
@@ -190,7 +196,7 @@ fun ArtistDetailScreen(
             // Top Tracks Section
             item {
                 Text(
-                    text = "TOP TRACKS",
+                    text = stringResource(R.string.artist_top_tracks),
                     style = MaterialTheme.typography.labelSmall.copy(
                         letterSpacing = 1.2.sp,
                         fontWeight = FontWeight.Bold,
@@ -213,7 +219,7 @@ fun ArtistDetailScreen(
                 item {
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
-                        text = "DISCOGRAPHY • ALBUMS",
+                        text = stringResource(R.string.artist_discography_albums),
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
@@ -248,7 +254,7 @@ fun ArtistDetailScreen(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = "${album.releaseYear} • ${album.trackCount} tracks",
+                                    text = stringResource(R.string.artist_album_meta, album.releaseYear, album.trackCount),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -263,7 +269,7 @@ fun ArtistDetailScreen(
                 Spacer(modifier = Modifier.height(20.dp))
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(
-                        text = "About ${artist.name}",
+                        text = stringResource(R.string.artist_about, artist.name),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -293,7 +299,7 @@ fun AlbumDetailScreen(
 ) {
     if (album == null) {
         DetailNotFoundScreen(
-            message = "Album not found",
+            message = stringResource(R.string.album_not_found),
             onBack = onBack,
             modifier = modifier
         )
@@ -333,7 +339,7 @@ fun AlbumDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.nav_back),
                             tint = Color.White
                         )
                     }
@@ -345,7 +351,11 @@ fun AlbumDetailScreen(
                     val hasLossless = album.songs.any { it.isLossless }
                     val maxBitrate = album.songs.maxOfOrNull { it.bitrateKbps } ?: 320
                     Text(
-                        text = if (hasLossless) "LOSSLESS FLAC • ALBUM" else "ALBUM • $maxBitrate KBPS",
+                        text = if (hasLossless) {
+                            stringResource(R.string.album_lossless_tag)
+                        } else {
+                            stringResource(R.string.album_bitrate_tag, maxBitrate)
+                        },
                         color = HiResGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -366,7 +376,7 @@ fun AlbumDetailScreen(
                         }
                     )
                     Text(
-                        text = "${album.releaseYear} • ${album.trackCount} songs",
+                        text = stringResource(R.string.album_meta_songs, album.releaseYear, album.trackCount),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -388,7 +398,7 @@ fun AlbumDetailScreen(
 
             item {
                 Text(
-                    text = "SIDE A • TRACKS",
+                    text = stringResource(R.string.album_tracks_header),
                     style = MaterialTheme.typography.labelSmall.copy(
                         letterSpacing = 1.2.sp,
                         fontWeight = FontWeight.Bold,
@@ -431,7 +441,7 @@ private fun DetailNotFoundScreen(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.nav_back),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -473,7 +483,7 @@ private fun DetailPlaybackControls(
         ) {
             Icon(Icons.Default.PlayArrow, contentDescription = null)
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Play All", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.play_all), fontWeight = FontWeight.Bold)
         }
         OutlinedButton(
             onClick = onShuffleAll,
@@ -484,7 +494,7 @@ private fun DetailPlaybackControls(
         ) {
             Icon(Icons.Default.Shuffle, contentDescription = null)
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Shuffle")
+            Text(stringResource(R.string.shuffle))
         }
     }
 }

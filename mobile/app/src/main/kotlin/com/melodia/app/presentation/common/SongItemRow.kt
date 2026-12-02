@@ -23,11 +23,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.melodia.app.R
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.HiResGold
@@ -100,7 +102,7 @@ fun SongItemRow(
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Default.DownloadDone,
-                        contentDescription = "Downloaded",
+                        contentDescription = stringResource(R.string.downloaded_badge),
                         tint = CyanAccent,
                         modifier = Modifier.size(14.dp)
                     )
@@ -135,7 +137,7 @@ fun SongItemRow(
         IconButton(onClick = onMoreClick) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
-                contentDescription = "Song options",
+                contentDescription = stringResource(R.string.song_options),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -97,6 +98,8 @@ fun NowPlayingScreen(
     onOpenLyrics: () -> Unit,
     onOpenCredits: () -> Unit = {},
     onArtistClick: (String) -> Unit = {},
+    onAddToPlaylist: () -> Unit = {},
+    onOpenMoreOptions: () -> Unit = {},
     playingContextLabel: String = "",
     modifier: Modifier = Modifier
 ) {
@@ -141,7 +144,7 @@ fun NowPlayingScreen(
                 IconButton(onClick = onClose) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Dismiss",
+                        contentDescription = stringResource(R.string.close),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(32.dp)
                     )
@@ -150,7 +153,11 @@ fun NowPlayingScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = playingContextLabel.ifBlank {
-                            if (song.album.isNotBlank()) "PLAYING FROM ALBUM" else stringResource(R.string.now_playing).uppercase()
+                            if (song.album.isNotBlank()) {
+                                stringResource(R.string.player_playing_from_album)
+                            } else {
+                                stringResource(R.string.now_playing).uppercase()
+                            }
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
@@ -169,7 +176,7 @@ fun NowPlayingScreen(
                 IconButton(onClick = onOpenSleepTimer) {
                     Icon(
                         imageVector = Icons.Default.Timer,
-                        contentDescription = "Sleep Timer",
+                        contentDescription = stringResource(R.string.sleep_timer),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -216,7 +223,7 @@ fun NowPlayingScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "LOSSLESS 24-BIT HI-RES AUDIO",
+                        text = stringResource(R.string.player_lossless_banner),
                         color = HiResGold,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -226,7 +233,7 @@ fun NowPlayingScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Title & Artist & Like
+            // Title & Artist & Song Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -258,7 +265,7 @@ fun NowPlayingScreen(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Released • $formattedDate",
+                            text = stringResource(R.string.player_released_date, formattedDate),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             maxLines = 1,
@@ -270,9 +277,27 @@ fun NowPlayingScreen(
                 IconButton(onClick = { onToggleFavorite(song.id) }) {
                     Icon(
                         imageVector = if (song.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Favorite",
+                        contentDescription = stringResource(R.string.favorite),
                         tint = if (song.isFavorite) NeonViolet else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                IconButton(onClick = onAddToPlaylist) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        contentDescription = stringResource(R.string.action_add_playlist),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                IconButton(onClick = onOpenMoreOptions) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.more_options),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
@@ -327,7 +352,7 @@ fun NowPlayingScreen(
                 IconButton(onClick = onToggleShuffle) {
                     Icon(
                         imageVector = Icons.Default.Shuffle,
-                        contentDescription = "Shuffle",
+                        contentDescription = stringResource(R.string.shuffle),
                         tint = if (isShuffle) NeonViolet else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp)
                     )
@@ -336,7 +361,7 @@ fun NowPlayingScreen(
                 IconButton(onClick = onSkipPrevious) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous",
+                        contentDescription = stringResource(R.string.previous),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(36.dp)
                     )
@@ -353,7 +378,11 @@ fun NowPlayingScreen(
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        contentDescription = if (isPlaying) {
+                            stringResource(R.string.pause)
+                        } else {
+                            stringResource(R.string.play)
+                        },
                         tint = Color.White,
                         modifier = Modifier.size(36.dp)
                     )
@@ -362,7 +391,7 @@ fun NowPlayingScreen(
                 IconButton(onClick = onSkipNext) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next",
+                        contentDescription = stringResource(R.string.next),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(36.dp)
                     )
@@ -377,9 +406,9 @@ fun NowPlayingScreen(
                     RepeatMode.ALL, RepeatMode.ONE -> NeonViolet
                 }
                 val repeatDescription = when (repeatMode) {
-                    RepeatMode.OFF -> "Repeat off"
-                    RepeatMode.ALL -> "Repeat all"
-                    RepeatMode.ONE -> "Repeat one"
+                    RepeatMode.OFF -> stringResource(R.string.player_repeat_off)
+                    RepeatMode.ALL -> stringResource(R.string.player_repeat_all)
+                    RepeatMode.ONE -> stringResource(R.string.player_repeat_one)
                 }
                 IconButton(onClick = onToggleRepeat) {
                     Icon(
@@ -424,7 +453,7 @@ fun NowPlayingScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     if (lyricsPreview == null) {
                         Text(
-                            text = "No lyrics available for this track",
+                            text = stringResource(R.string.player_no_lyrics),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -509,7 +538,7 @@ fun NowPlayingScreen(
                         if (groupedCredits.size > 4) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "+${groupedCredits.size - 4} more",
+                                text = stringResource(R.string.player_more_credits, groupedCredits.size - 4),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -523,7 +552,11 @@ fun NowPlayingScreen(
             // Bottom Actions (Queue & Device Bar)
             val context = LocalContext.current
             val outputDeviceLabel = remember(song.id) { resolveAudioOutputDeviceLabel(context) }
-            val audioBadge = if (song.isLossless) "Lossless" else "${song.bitrateKbps} kbps"
+            val audioBadge = if (song.isLossless) {
+                stringResource(R.string.lossless)
+            } else {
+                "${song.bitrateKbps} kbps"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -541,7 +574,7 @@ fun NowPlayingScreen(
                 IconButton(onClick = onOpenQueue) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = "Queue",
+                        contentDescription = stringResource(R.string.queue),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -554,7 +587,7 @@ fun NowPlayingScreen(
 
 private fun resolveAudioOutputDeviceLabel(context: Context): String {
     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        ?: return "Device Audio"
+        ?: return context.getString(R.string.player_device_default)
     val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
     val preferred = outputs.firstOrNull { device ->
         device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
@@ -565,11 +598,13 @@ private fun resolveAudioOutputDeviceLabel(context: Context): String {
     } ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     return when (preferred?.type) {
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-        AudioDeviceInfo.TYPE_BLE_HEADSET -> preferred.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Audio"
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> preferred.productName?.toString()?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.player_device_bluetooth)
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headphones"
-        AudioDeviceInfo.TYPE_USB_HEADSET -> preferred.productName?.toString()?.takeIf { it.isNotBlank() } ?: "USB Audio"
-        else -> "Phone Speaker"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> context.getString(R.string.player_device_wired)
+        AudioDeviceInfo.TYPE_USB_HEADSET -> preferred.productName?.toString()?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.player_device_usb)
+        else -> context.getString(R.string.player_device_speaker)
     }
 }
 

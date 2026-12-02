@@ -118,12 +118,12 @@ fun DownloadsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back to Sign In",
+                                contentDescription = null,
                                 tint = NeonViolet
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Back to Sign In",
+                                text = stringResource(R.string.downloads_back_to_signin),
                                 color = NeonViolet,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -152,11 +152,14 @@ fun DownloadsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // Dynamic Offline Status Banner
-                    val hasFailed = activeTasks.any { it.status == DownloadStatus.FAILED }
-                    val hasInProgress = activeTasks.any {
+                    val failedCount = activeTasks.count { it.status == DownloadStatus.FAILED }
+                    val inProgressCount = activeTasks.count {
                         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
                     }
-                    val hasPaused = activeTasks.any { it.status == DownloadStatus.PAUSED }
+                    val pausedCount = activeTasks.count { it.status == DownloadStatus.PAUSED }
+                    val hasFailed = failedCount > 0
+                    val hasInProgress = inProgressCount > 0
+                    val hasPaused = pausedCount > 0
                     val bannerIcon = when {
                         hasFailed -> Icons.Default.Warning
                         hasInProgress -> Icons.Default.CloudDownload
@@ -172,18 +175,18 @@ fun DownloadsScreen(
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     val bannerTitle = when {
-                        hasFailed -> "Some Downloads Failed"
-                        hasInProgress -> "Downloads in Progress"
-                        hasPaused -> "Downloads Paused"
+                        hasFailed -> stringResource(R.string.downloads_banner_failed)
+                        hasInProgress -> stringResource(R.string.downloads_banner_in_progress)
+                        hasPaused -> stringResource(R.string.downloads_banner_paused)
                         downloadedSongs.isNotEmpty() -> stringResource(R.string.offline_mode_ready)
-                        else -> "No Offline Tracks Yet"
+                        else -> stringResource(R.string.downloads_banner_empty)
                     }
                     val bannerSubtitle = when {
-                        hasFailed -> "Tap retry below or check your network connection."
-                        hasInProgress -> "${activeTasks.size} track(s) syncing for offline playback."
-                        hasPaused -> "${activeTasks.size} paused download(s). Tap play to resume."
+                        hasFailed -> stringResource(R.string.downloads_banner_failed_sub)
+                        hasInProgress -> stringResource(R.string.downloads_banner_in_progress_sub, inProgressCount)
+                        hasPaused -> stringResource(R.string.downloads_banner_paused_sub, pausedCount)
                         downloadedSongs.isNotEmpty() -> stringResource(R.string.all_cached_ready)
-                        else -> "Download songs from the player or song menu to listen offline."
+                        else -> stringResource(R.string.downloads_banner_empty_sub)
                     }
 
                     Card(
@@ -226,10 +229,15 @@ fun DownloadsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(filterOptions) { filter ->
+                            val filterLabel = when (filter) {
+                                "Completed" -> stringResource(R.string.downloads_filter_completed)
+                                "Active" -> stringResource(R.string.downloads_filter_active)
+                                else -> stringResource(R.string.all_filter)
+                            }
                             FilterChip(
                                 selected = selectedFilter == filter,
                                 onClick = { selectedFilter = filter },
-                                label = { Text(filter) },
+                                label = { Text(filterLabel) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = NeonViolet,
                                     selectedLabelColor = Color.White,
@@ -259,7 +267,11 @@ fun DownloadsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (storageInfo.isWifiOnly) "Wi-Fi only" else "Wi-Fi & Cellular",
+                                    text = if (storageInfo.isWifiOnly) {
+                                        stringResource(R.string.wifi_only)
+                                    } else {
+                                        stringResource(R.string.downloads_network_wifi_cellular)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = CyanAccent
                                 )
@@ -296,17 +308,17 @@ fun DownloadsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Melodia (${formatBytes(storageInfo.melodiaUsedBytes)})",
+                                    text = stringResource(R.string.melodia_storage, formatBytes(storageInfo.melodiaUsedBytes)),
                                     fontSize = 11.sp,
                                     color = NeonViolet
                                 )
                                 Text(
-                                    text = "Other (${formatBytes(storageInfo.otherUsedBytes)})",
+                                    text = stringResource(R.string.downloads_other_storage, formatBytes(storageInfo.otherUsedBytes)),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "Free (${formatBytes(storageInfo.freeBytes)})",
+                                    text = stringResource(R.string.free_storage, formatBytes(storageInfo.freeBytes)),
                                     fontSize = 11.sp,
                                     color = Color(0xFF71717A)
                                 )
@@ -316,13 +328,13 @@ fun DownloadsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Default.Warning,
-                                        contentDescription = "Low storage",
+                                        contentDescription = null,
                                         tint = HiResGold,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Low storage: under 200 MB free. Free space before downloading.",
+                                        text = stringResource(R.string.downloads_low_storage),
                                         fontSize = 11.sp,
                                         color = HiResGold
                                     )
@@ -337,7 +349,7 @@ fun DownloadsScreen(
             if ((selectedFilter == "All" || selectedFilter == "Active") && activeTasks.isNotEmpty()) {
                 item {
                     Text(
-                        text = "ACTIVE DOWNLOADS (${activeTasks.size})",
+                        text = stringResource(R.string.downloads_active_header, activeTasks.size),
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
@@ -368,7 +380,11 @@ fun DownloadsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = if (task.status == DownloadStatus.FAILED) "Failed" else "${task.progressPercent}%",
+                                    text = if (task.status == DownloadStatus.FAILED) {
+                                        stringResource(R.string.downloads_failed_badge)
+                                    } else {
+                                        "${task.progressPercent}%"
+                                    },
                                     color = if (task.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else CyanAccent,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
@@ -381,7 +397,7 @@ fun DownloadsScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Refresh,
-                                                contentDescription = "Retry download",
+                                                contentDescription = stringResource(R.string.downloads_retry_cd),
                                                 tint = NeonViolet,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -394,7 +410,7 @@ fun DownloadsScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = "Resume download",
+                                                contentDescription = stringResource(R.string.downloads_resume_cd),
                                                 tint = NeonViolet,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -407,7 +423,7 @@ fun DownloadsScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Pause,
-                                                contentDescription = "Pause download",
+                                                contentDescription = stringResource(R.string.downloads_pause_cd),
                                                 tint = CyanAccent,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -421,11 +437,18 @@ fun DownloadsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Cancel download",
+                                        contentDescription = stringResource(R.string.downloads_cancel_cd),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
+                            }
+                            val statusLabel = when (task.status) {
+                                DownloadStatus.QUEUED -> stringResource(R.string.downloads_status_queued)
+                                DownloadStatus.DOWNLOADING -> stringResource(R.string.downloads_status_downloading)
+                                DownloadStatus.PAUSED -> stringResource(R.string.downloads_status_paused)
+                                DownloadStatus.COMPLETED -> stringResource(R.string.downloads_status_completed)
+                                DownloadStatus.FAILED -> stringResource(R.string.downloads_status_failed)
                             }
                             val speedText = if (task.speedBytesPerSec > 0L) {
                                 " • ${formatBytes(task.speedBytesPerSec)}/s"
@@ -433,7 +456,7 @@ fun DownloadsScreen(
                                 ""
                             }
                             Text(
-                                text = "${task.artist} • ${task.status.name}$speedText",
+                                text = "${task.artist} • $statusLabel$speedText",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -465,7 +488,7 @@ fun DownloadsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "DOWNLOADED SONGS (${downloadedSongs.size})",
+                        text = stringResource(R.string.downloads_completed_header, downloadedSongs.size),
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
@@ -481,11 +504,11 @@ fun DownloadsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Shuffle,
-                            contentDescription = "Shuffle",
+                            contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Shuffle All", fontSize = 12.sp)
+                        Text(stringResource(R.string.shuffle_all), fontSize = 12.sp)
                     }
                 }
             }
@@ -499,13 +522,13 @@ fun DownloadsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Nothing downloaded yet",
+                            text = stringResource(R.string.downloads_nothing_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tap the menu on any song to save an AES-256 encrypted copy for airplane mode.",
+                            text = stringResource(R.string.downloads_nothing_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -528,7 +551,7 @@ fun DownloadsScreen(
                         IconButton(onClick = { onDeleteDownload(song.id) }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Remove download",
+                                contentDescription = stringResource(R.string.downloads_remove_cd),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -544,7 +567,7 @@ fun DownloadsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "No active downloads",
+                            text = stringResource(R.string.downloads_no_active),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )

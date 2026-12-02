@@ -41,7 +41,7 @@ interface DownloadRepository {
     fun getActiveTasks(): Flow<List<DownloadTask>>
     suspend fun enqueueDownload(song: Song, allowCellularOnce: Boolean = false): DownloadEnqueueOutcome
     suspend fun pauseDownload(songId: String)
-    suspend fun resumeDownload(songId: String)
+    suspend fun resumeDownload(songId: String): DownloadEnqueueOutcome?
     suspend fun deleteDownload(songId: String)
     suspend fun clearAllDownloads() {}
     fun getStorageInfo(): Flow<StorageInfo>

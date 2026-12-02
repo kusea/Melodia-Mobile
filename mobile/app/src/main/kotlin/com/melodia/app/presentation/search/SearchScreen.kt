@@ -198,7 +198,7 @@ fun SearchScreen(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
+                            contentDescription = stringResource(R.string.search_label),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
@@ -210,7 +210,7 @@ fun SearchScreen(
                             }) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear",
+                                    contentDescription = stringResource(R.string.clear),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -241,7 +241,7 @@ fun SearchScreen(
                         FilterChip(
                             selected = downloadsOnlyFilter,
                             onClick = { downloadsOnlyFilter = true },
-                            label = { Text("Downloads Only") },
+                            label = { Text(stringResource(R.string.search_downloads_only)) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = CyanAccent,
                                 selectedLabelColor = DarkBackground,
@@ -252,7 +252,7 @@ fun SearchScreen(
                         FilterChip(
                             selected = !downloadsOnlyFilter,
                             onClick = { downloadsOnlyFilter = false },
-                            label = { Text("Show All Cached") },
+                            label = { Text(stringResource(R.string.search_show_all_cached)) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NeonViolet,
                                 selectedLabelColor = Color.White,
@@ -270,7 +270,7 @@ fun SearchScreen(
                             FilterChip(
                                 selected = selectedGenreId == null,
                                 onClick = { selectedGenreId = null },
-                                label = { Text("All Genres") },
+                                label = { Text(stringResource(R.string.search_all_genres)) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = CyanAccent,
                                     selectedLabelColor = DarkBackground,
@@ -316,7 +316,7 @@ fun SearchScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Catalog sync issue",
+                                text = stringResource(R.string.home_sync_issue),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -334,7 +334,7 @@ fun SearchScreen(
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             shape = RoundedCornerShape(20.dp)
                         ) {
-                            Text("Retry")
+                            Text(stringResource(R.string.retry))
                         }
                     }
                 }
@@ -454,7 +454,7 @@ fun SearchScreen(
                     } else {
                         item {
                             Text(
-                                text = "No genres published yet. Type above to search songs, artists, or albums.",
+                                text = stringResource(R.string.search_no_genres),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 12.dp)
@@ -495,7 +495,7 @@ fun SearchScreen(
                         },
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        Text("Clear Search & Filters")
+                        Text(stringResource(R.string.search_clear_filters))
                     }
                 }
             } else {
@@ -516,10 +516,17 @@ fun SearchScreen(
                         ) {
                             items(filterTabs) { tab ->
                                 val isSelected = activeFilterTab == tab
+                                val tabLabel = when (tab) {
+                                    "Songs" -> stringResource(R.string.search_tab_songs)
+                                    "Artists" -> stringResource(R.string.search_tab_artists)
+                                    "Albums" -> stringResource(R.string.search_tab_albums)
+                                    "Playlists" -> stringResource(R.string.search_tab_playlists)
+                                    else -> stringResource(R.string.search_tab_top)
+                                }
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { selectedFilterTab = tab },
-                                    label = { Text(tab) },
+                                    label = { Text(tabLabel) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = NeonViolet,
                                         selectedLabelColor = Color.White,
@@ -565,7 +572,7 @@ fun SearchScreen(
                                     Spacer(modifier = Modifier.width(16.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "BEST MATCH",
+                                            text = stringResource(R.string.search_best_match),
                                             color = CyanAccent,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
@@ -580,10 +587,14 @@ fun SearchScreen(
                                         val genreSuffix = if (topSong.genres.isNotEmpty()) {
                                             " • ${topSong.genres.joinToString(", ")}"
                                         } else {
-                                            " • Song"
+                                            stringResource(R.string.search_song_suffix)
                                         }
                                         Text(
-                                            text = if (isTopUnavailable) "Offline unavailable" else "${topSong.artist}$genreSuffix",
+                                            text = if (isTopUnavailable) {
+                                                stringResource(R.string.search_offline_unavailable)
+                                            } else {
+                                                "${topSong.artist}$genreSuffix"
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -608,7 +619,11 @@ fun SearchScreen(
                                 },
                                 onMoreClick = { onSongMoreClick(song) },
                                 modifier = if (isOfflineUnavailable) Modifier.alpha(0.45f) else Modifier,
-                                subtitle = if (isOfflineUnavailable) "Offline unavailable" else null
+                                subtitle = if (isOfflineUnavailable) {
+                                    stringResource(R.string.search_offline_unavailable)
+                                } else {
+                                    null
+                                }
                             )
                         }
                     }
@@ -618,7 +633,7 @@ fun SearchScreen(
                         item {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Artists",
+                                text = stringResource(R.string.search_tab_artists),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -651,7 +666,7 @@ fun SearchScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${artist.monthlyListeners} monthly listeners",
+                                        text = stringResource(R.string.monthly_listeners, artist.monthlyListeners),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -665,7 +680,7 @@ fun SearchScreen(
                         item {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Albums",
+                                text = stringResource(R.string.search_tab_albums),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -712,7 +727,7 @@ fun SearchScreen(
                         item {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Playlists",
+                                text = stringResource(R.string.search_tab_playlists),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -745,7 +760,7 @@ fun SearchScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${playlist.creatorName} • ${playlist.songCount} tracks",
+                                        text = stringResource(R.string.library_playlist_meta, playlist.creatorName, playlist.songCount),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

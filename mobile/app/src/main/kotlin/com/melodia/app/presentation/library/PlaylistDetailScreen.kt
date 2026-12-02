@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import com.melodia.app.R
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.SongItemRow
@@ -123,13 +125,13 @@ fun PlaylistDetailScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.nav_back),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = "Playlist not found or deleted",
+                    text = stringResource(R.string.playlist_not_found),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -280,7 +282,7 @@ fun PlaylistDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.nav_back),
                             tint = Color.White
                         )
                     }
@@ -292,9 +294,9 @@ fun PlaylistDetailScreen(
                 Column(modifier = Modifier.padding(20.dp)) {
                     val isAllLossless = playlist.songs.isNotEmpty() && playlist.songs.all { it.isLossless }
                     val badgeText = when {
-                        isAllLossless -> "LOSSLESS PLAYLIST"
-                        playlist.isPublic -> "PUBLIC PLAYLIST"
-                        else -> "PRIVATE PLAYLIST"
+                        isAllLossless -> stringResource(R.string.playlist_badge_lossless)
+                        playlist.isPublic -> stringResource(R.string.playlist_badge_public)
+                        else -> stringResource(R.string.playlist_badge_private)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -336,7 +338,7 @@ fun PlaylistDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Shuffle,
-                                    contentDescription = "Shuffle",
+                                    contentDescription = stringResource(R.string.shuffle),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(28.dp)
                                 )
@@ -347,7 +349,7 @@ fun PlaylistDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Download,
-                                    contentDescription = "Download All",
+                                    contentDescription = stringResource(R.string.playlist_download_all),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(28.dp)
                                 )
@@ -359,7 +361,7 @@ fun PlaylistDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit playlist",
+                                        contentDescription = stringResource(R.string.playlist_edit_title),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(24.dp)
                                     )
@@ -372,7 +374,7 @@ fun PlaylistDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete Playlist",
+                                        contentDescription = stringResource(R.string.playlist_delete_title),
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(26.dp)
                                     )
@@ -391,9 +393,33 @@ fun PlaylistDetailScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Play",
+                                contentDescription = stringResource(R.string.play),
                                 tint = Color.White,
                                 modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+
+                    if (isUserPlaylist && onAddSongToPlaylist != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedButton(
+                            onClick = { showAddSongsDialog = true },
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = NeonViolet,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.action_add_songs),
+                                color = NeonViolet,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -410,7 +436,7 @@ fun PlaylistDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "TRACKS (${playlist.songs.size})",
+                        text = stringResource(R.string.tracks_count_parens, playlist.songs.size),
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
@@ -430,7 +456,11 @@ fun PlaylistDetailScreen(
                                     tint = NeonViolet
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add Songs", color = NeonViolet, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = stringResource(R.string.action_add_songs),
+                                    color = NeonViolet,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                         if (isUserPlaylist && onReorderSongs != null && playlist.songs.size > 1) {
@@ -439,7 +469,11 @@ fun PlaylistDetailScreen(
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Text(
-                                    text = if (isEditingOrder) "Done" else "Edit Order",
+                                    text = if (isEditingOrder) {
+                                        stringResource(R.string.done)
+                                    } else {
+                                        stringResource(R.string.playlist_edit_order)
+                                    },
                                     color = NeonViolet,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -466,16 +500,16 @@ fun PlaylistDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "This playlist is empty",
+                            text = stringResource(R.string.playlist_empty_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (isUserPlaylist) {
-                                "Add tracks from the catalog to start listening."
+                                stringResource(R.string.playlist_empty_user_desc)
                             } else {
-                                "No tracks in this playlist yet."
+                                stringResource(R.string.playlist_empty_curated_desc)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -494,7 +528,7 @@ fun PlaylistDetailScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Songs")
+                                Text(stringResource(R.string.action_add_songs))
                             }
                         }
                     }
@@ -528,11 +562,13 @@ fun PlaylistDetailScreen(
                             }
                             .then(
                                 if (isEditingOrder && isUserPlaylist && onReorderSongs != null) {
+                                    val moveUpLabel = stringResource(R.string.queue_move_up)
+                                    val moveDownLabel = stringResource(R.string.queue_move_down)
                                     Modifier.semantics {
                                         val actions = mutableListOf<CustomAccessibilityAction>()
                                         if (index > 0) {
                                             actions.add(
-                                                CustomAccessibilityAction("Move Up") {
+                                                CustomAccessibilityAction(moveUpLabel) {
                                                     moveTrackByInstanceId(item.instanceId, -1)
                                                     true
                                                 }
@@ -540,7 +576,7 @@ fun PlaylistDetailScreen(
                                         }
                                         if (index < localTracks.lastIndex) {
                                             actions.add(
-                                                CustomAccessibilityAction("Move Down") {
+                                                CustomAccessibilityAction(moveDownLabel) {
                                                     moveTrackByInstanceId(item.instanceId, 1)
                                                     true
                                                 }
@@ -657,7 +693,7 @@ fun PlaylistDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Remove ${song.title} from playlist",
+                                        contentDescription = stringResource(R.string.playlist_remove_song, song.title),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -671,7 +707,7 @@ fun PlaylistDetailScreen(
 
     if (showEditDialog && onUpdatePlaylist != null) {
         PlaylistDetailsDialog(
-            title = "Edit Playlist",
+            title = stringResource(R.string.playlist_edit_title),
             initialName = playlist.name,
             initialDescription = playlist.description,
             initialIsPublic = playlist.isPublic,
@@ -748,7 +784,7 @@ private fun ReorderablePlaylistTrackRow(
         ) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowUp,
-                contentDescription = "Move ${song.title} up",
+                contentDescription = stringResource(R.string.queue_move_up),
                 tint = if (index > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
             )
         }
@@ -759,7 +795,7 @@ private fun ReorderablePlaylistTrackRow(
         ) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = "Move ${song.title} down",
+                contentDescription = stringResource(R.string.queue_move_down),
                 tint = if (index < totalCount - 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
             )
         }
@@ -769,7 +805,7 @@ private fun ReorderablePlaylistTrackRow(
         ) {
             Icon(
                 imageVector = Icons.Default.DragHandle,
-                contentDescription = "Reorder ${song.title}",
+                contentDescription = stringResource(R.string.playlist_reorder_song, song.title),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -798,7 +834,7 @@ private fun CatalogSongPickerDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Add Songs",
+                text = stringResource(R.string.action_add_songs),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -807,7 +843,7 @@ private fun CatalogSongPickerDialog(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    label = { Text("Search catalog") },
+                    label = { Text(stringResource(R.string.playlist_search_catalog)) },
                     singleLine = true,
                     trailingIcon = if (searchQuery.isNotEmpty()) {
                         {
@@ -817,7 +853,7 @@ private fun CatalogSongPickerDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Clear search"
+                                    contentDescription = stringResource(R.string.playlist_clear_search)
                                 )
                             }
                         }
@@ -827,7 +863,11 @@ private fun CatalogSongPickerDialog(
                 Spacer(modifier = Modifier.height(12.dp))
                 if (filteredSongs.isEmpty()) {
                     Text(
-                        text = if (catalogSongs.isEmpty()) "No catalog songs available." else "No matching songs found.",
+                        text = if (catalogSongs.isEmpty()) {
+                            stringResource(R.string.playlist_no_catalog_songs)
+                        } else {
+                            stringResource(R.string.playlist_no_matching_songs)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 16.dp)
@@ -876,14 +916,14 @@ private fun CatalogSongPickerDialog(
                                 if (isAlreadyAdded) {
                                     Icon(
                                         imageVector = Icons.Default.Check,
-                                        contentDescription = "Already in playlist",
+                                        contentDescription = stringResource(R.string.playlist_already_in),
                                         tint = NeonViolet,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Default.Add,
-                                        contentDescription = "Add ${song.title}",
+                                        contentDescription = stringResource(R.string.playlist_add_song_cd, song.title),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -896,7 +936,7 @@ private fun CatalogSongPickerDialog(
         },
         confirmButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("Done")
+                Text(stringResource(R.string.done))
             }
         }
     )

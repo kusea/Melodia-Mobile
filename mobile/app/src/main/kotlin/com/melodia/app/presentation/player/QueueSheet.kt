@@ -188,12 +188,12 @@ fun QueueSheet(
             ) {
                 Column {
                     Text(
-                        text = "Playing Queue",
+                        text = stringResource(R.string.queue_title),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${queue.size} tracks",
+                        text = stringResource(R.string.tracks_count_short, queue.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -210,7 +210,7 @@ fun QueueSheet(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.close),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -222,7 +222,7 @@ fun QueueSheet(
             // Now Playing Track Card
             if (currentSong != null) {
                 Text(
-                    text = "NOW PLAYING",
+                    text = stringResource(R.string.now_playing).uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
                         letterSpacing = 1.2.sp,
                         fontWeight = FontWeight.Bold,
@@ -266,7 +266,7 @@ fun QueueSheet(
                         }
                         Text(
                             text = if (currentSong.isLossless) {
-                                "Lossless"
+                                stringResource(R.string.lossless)
                             } else {
                                 "${currentSong.bitrateKbps} kbps"
                             },
@@ -296,7 +296,7 @@ fun QueueSheet(
                 IconButton(onClick = onShuffleRemaining) {
                     Icon(
                         imageVector = Icons.Default.Shuffle,
-                        contentDescription = "Shuffle Queue",
+                        contentDescription = stringResource(R.string.queue_shuffle),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -322,6 +322,9 @@ fun QueueSheet(
                         Color.Transparent
                     }
 
+                    val moveUpLabel = stringResource(R.string.queue_move_up)
+                    val moveDownLabel = stringResource(R.string.queue_move_down)
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -341,7 +344,7 @@ fun QueueSheet(
                                 val actions = mutableListOf<CustomAccessibilityAction>()
                                 if (index > 0) {
                                     actions.add(
-                                        CustomAccessibilityAction("Move Up") {
+                                        CustomAccessibilityAction(moveUpLabel) {
                                             moveQueueItemByInstanceId(item.instanceId, -1)
                                             true
                                         }
@@ -349,7 +352,7 @@ fun QueueSheet(
                                 }
                                 if (index < localQueue.lastIndex) {
                                     actions.add(
-                                        CustomAccessibilityAction("Move Down") {
+                                        CustomAccessibilityAction(moveDownLabel) {
                                             moveQueueItemByInstanceId(item.instanceId, 1)
                                             true
                                         }
@@ -404,7 +407,7 @@ fun QueueSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Remove ${song.title} from queue",
+                                contentDescription = stringResource(R.string.queue_remove_item, song.title),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -415,6 +418,7 @@ fun QueueSheet(
                                 .pointerInput(item.instanceId) {
                                     detectVerticalDragGestures(
                                         onDragStart = {
+                                            if (draggedInstanceId != null) return@detectVerticalDragGestures
                                             val startIdx = localQueue.indexOfFirst {
                                                 it.instanceId == item.instanceId
                                             }
@@ -514,7 +518,7 @@ fun QueueSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DragHandle,
-                                contentDescription = "Reorder ${song.title}",
+                                contentDescription = stringResource(R.string.queue_reorder_item, song.title),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )

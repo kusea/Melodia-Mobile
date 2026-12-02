@@ -30,10 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.melodia.app.R
 import com.melodia.app.domain.model.LyricLine
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.theme.CyanAccent
@@ -87,7 +89,7 @@ fun LyricsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "LYRICS SYNCED",
+                        text = stringResource(R.string.lyrics_synced_tag),
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
@@ -109,7 +111,7 @@ fun LyricsSheet(
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.close),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -133,7 +135,7 @@ fun LyricsSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No lyrics available for this track",
+                                text = stringResource(R.string.player_no_lyrics),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -155,6 +157,7 @@ fun LyricsSheet(
                         val fontSize = if (isActive) 24.sp else 18.sp
                         val fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium
                         val seekTargetMs = resolveSeekPositionMs(parsedLyrics, index)
+                        val seekActionLabel = stringResource(R.string.lyrics_seek_action)
 
                         Column(
                             modifier = Modifier
@@ -162,7 +165,9 @@ fun LyricsSheet(
                                 .defaultMinSize(minHeight = 48.dp)
                                 .then(
                                     if (seekTargetMs != null) {
-                                        Modifier.clickable { onSeekToLine(seekTargetMs) }
+                                        Modifier.clickable(onClickLabel = seekActionLabel) {
+                                            onSeekToLine(seekTargetMs)
+                                        }
                                     } else {
                                         Modifier
                                     }
@@ -171,7 +176,7 @@ fun LyricsSheet(
                         ) {
                             if (isActive) {
                                 Text(
-                                    text = "NOW SINGING",
+                                    text = stringResource(R.string.now_singing),
                                     color = CyanAccent,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -198,7 +203,7 @@ fun LyricsSheet(
                     Spacer(modifier = Modifier.height(32.dp))
                     Text(
                         text = if (parsedLyrics.isSynced) {
-                            "Synchronized LRC Lyrics\n${song.artist} • ${song.title}"
+                            "${stringResource(R.string.lyrics_tap_hint)}\n${song.artist} • ${song.title}"
                         } else {
                             "${song.artist} • ${song.title}"
                         },

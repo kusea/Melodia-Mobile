@@ -162,6 +162,28 @@ class LocalDownloadStore(private val baseDir: File) {
         }
     }
 
+    /**
+     * Atomically verifies that [record] was neither deleted nor invalidated by a logout/clear
+     * ([expectedGeneration]) before persisting it and clearing any matching paused task.
+     */
+    fun saveRecordIfActive(record: DownloadedSongRecord, expectedGeneration: Long): Boolean {
+        synchronized(lock) {
+            if (record.songId in deletedSongIds || clearGeneration != expectedGeneration) {
+                return false
+            }
+            val updatedRecords = _recordsFlow.value.filterNot { it.songId == record.songId } + record
+            writeAtomicJson(indexFile, "downloads_index.json.tmp", json.encodeToString(updatedRecords))
+            _recordsFlow.value = updatedRecords
+
+            val updatedPaused = _pausedRecordsFlow.value.filterNot { it.songId == record.songId }
+            if (updatedPaused.size != _pausedRecordsFlow.value.size) {
+                writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updatedPaused))
+                _pausedRecordsFlow.value = updatedPaused
+            }
+            return true
+        }
+    }
+
     fun savePausedTask(record: PausedDownloadRecord) {
         synchronized(lock) {
             val updated = _pausedRecordsFlow.value.filterNot { it.songId == record.songId } + record

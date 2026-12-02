@@ -76,7 +76,7 @@ fun SleepTimerSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Audio will fade out gradually when the timer ends",
+                text = stringResource(R.string.sleep_timer_desc),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -92,7 +92,7 @@ fun SleepTimerSheet(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "Active: %d:%02d remaining".format(remainingMins, remainingSecs),
+                        text = stringResource(R.string.sleep_timer_active, remainingMins, remainingSecs),
                         color = NeonViolet,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
@@ -116,7 +116,7 @@ fun SleepTimerSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "$minutes minutes",
+                        text = stringResource(R.string.sleep_timer_minutes, minutes),
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             color = MaterialTheme.colorScheme.onSurface
@@ -124,7 +124,7 @@ fun SleepTimerSheet(
                     )
                     if (minutes == 30) {
                         Text(
-                            text = "Recommended",
+                            text = stringResource(R.string.sleep_timer_recommended),
                             color = CyanAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -148,12 +148,12 @@ fun SleepTimerSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Fade out smoothly",
+                        text = stringResource(R.string.sleep_timer_fade_title),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Over 30 seconds before stopping",
+                        text = stringResource(R.string.sleep_timer_fade_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -206,7 +206,7 @@ fun SleepTimerSheet(
                     shape = RoundedCornerShape(24.dp)
                 ) {
                     Text(
-                        text = "Start ($selectedMinutes min)",
+                        text = stringResource(R.string.sleep_timer_start_btn, selectedMinutes),
                         fontWeight = FontWeight.Bold
                     )
                 }

@@ -273,4 +273,13 @@ class PlayerLogicTest {
         assertEquals(listOf("s2", "s3"), removedNonActive.queue.map { it.id })
         assertEquals("s2", removedNonActive.currentSongId)
     }
+
+    @Test
+    fun canSeekMediaItem_guardsQueueAndMediaItemCountBounds() {
+        assertTrue(PlaybackPolicy.canSeekMediaItem(nextIndex = 1, queueSize = 3, mediaItemCount = 3))
+        assertFalse(PlaybackPolicy.canSeekMediaItem(nextIndex = -1, queueSize = 3, mediaItemCount = 3))
+        assertFalse(PlaybackPolicy.canSeekMediaItem(nextIndex = 3, queueSize = 3, mediaItemCount = 3))
+        assertFalse(PlaybackPolicy.canSeekMediaItem(nextIndex = 2, queueSize = 3, mediaItemCount = 2))
+        assertFalse(PlaybackPolicy.canSeekMediaItem(nextIndex = 0, queueSize = 0, mediaItemCount = 0))
+    }
 }

@@ -334,4 +334,67 @@ class DownloadPolicyTest {
         assertFalse(rawPart.exists())
         assertFalse(pausedIndex.exists())
     }
+
+    @Test
+    fun saveRecordIfActive_rejectsDeletedOrStaleGenerationAndClearsPausedWhenSaved() = runTest {
+        val dir = tempFolder.newFolder("melodia_atomic_save")
+        val store = LocalDownloadStore(dir)
+        val gen0 = store.currentGeneration()
+        val encFile = File(store.downloadsDir(), "s_30.enc").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val rawPart = File(store.downloadsDir(), "s_30.raw.part").apply { writeBytes(byteArrayOf(4, 5)) }
+
+        store.savePausedTask(
+            PausedDownloadRecord(
+                songId = "s_30",
+                title = "Track 30",
+                artist = "Artist",
+                rawPartPath = rawPart.absolutePath,
+                downloadedBytes = 2L,
+                totalBytes = 10L
+            )
+        )
+
+        val record = DownloadedSongRecord(
+            songId = "s_30",
+            title = "Track 30",
+            artist = "Artist",
+            artistId = "a1",
+            album = "Album",
+            albumId = "alb1",
+            durationSec = 120,
+            audioUrl = "https://example.com/30.mp3",
+            coverUrl = "",
+            isLossless = false,
+            bitrateKbps = 320,
+            lyrics = null,
+            playCount = 0L,
+            encryptedFilePath = encFile.absolutePath,
+            sizeBytes = 3L,
+            downloadedAtEpochMs = 1700000000000L
+        )
+
+        store.markDeleted("s_30")
+        assertFalse(store.saveRecordIfActive(record, gen0))
+        assertTrue(store.getAllRecords().isEmpty())
+
+        store.clearDeletedMark("s_30")
+        store.clearAll()
+        assertFalse(store.saveRecordIfActive(record, gen0))
+        assertTrue(store.getAllRecords().isEmpty())
+
+        val gen1 = store.currentGeneration()
+        store.savePausedTask(
+            PausedDownloadRecord(
+                songId = "s_30",
+                title = "Track 30",
+                artist = "Artist",
+                rawPartPath = rawPart.absolutePath,
+                downloadedBytes = 2L,
+                totalBytes = 10L
+            )
+        )
+        assertTrue(store.saveRecordIfActive(record, gen1))
+        assertEquals(1, store.getAllRecords().size)
+        assertTrue(store.getPausedTasks().isEmpty())
+    }
 }

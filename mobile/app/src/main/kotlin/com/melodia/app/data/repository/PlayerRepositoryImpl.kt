@@ -207,7 +207,7 @@ class PlayerRepositoryImpl(
                                     "Cannot play this song: ${error.localizedMessage ?: "Network or stream error"}"
                                 val queue = _currentQueue.value
                                 val nextIndex = controller.currentMediaItemIndex + 1
-                                if (nextIndex in queue.indices) {
+                                if (PlaybackPolicy.canSeekMediaItem(nextIndex, queue.size, controller.mediaItemCount)) {
                                     controller.seekToDefaultPosition(nextIndex)
                                     controller.prepare()
                                     controller.play()
@@ -430,6 +430,9 @@ class PlayerRepositoryImpl(
     }
 
     override fun togglePlayPause() {
+        retryJob?.cancel()
+        retryJob = null
+        currentRetryCount = 0
         val controller = mediaController ?: return
         val activeSong = _currentSong.value
         if (controller.isPlaying) {
@@ -466,6 +469,9 @@ class PlayerRepositoryImpl(
     }
 
     override fun skipToNext() {
+        retryJob?.cancel()
+        retryJob = null
+        currentRetryCount = 0
         val queue = _currentQueue.value
         val current = _currentSong.value ?: return
         val currentIndex = queue.indexOfFirst { it.id == current.id }
@@ -491,6 +497,9 @@ class PlayerRepositoryImpl(
     }
 
     override fun skipToPrevious() {
+        retryJob?.cancel()
+        retryJob = null
+        currentRetryCount = 0
         val queue = _currentQueue.value
         val current = _currentSong.value ?: return
         val currentIndex = queue.indexOfFirst { it.id == current.id }

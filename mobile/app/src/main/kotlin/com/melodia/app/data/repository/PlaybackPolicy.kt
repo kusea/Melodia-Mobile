@@ -137,6 +137,9 @@ object PlaybackPolicy {
         return QueueRemovalResult(updated, nextCurrentId)
     }
 
+    fun canSeekMediaItem(nextIndex: Int, queueSize: Int, mediaItemCount: Int): Boolean =
+        nextIndex in 0 until queueSize && nextIndex < mediaItemCount
+
     fun resolvePlaybackUri(song: Song, localEncryptedPath: String?): String {
         return if (!localEncryptedPath.isNullOrBlank()) {
             "melodia-enc://$localEncryptedPath"

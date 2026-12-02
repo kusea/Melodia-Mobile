@@ -132,7 +132,7 @@ fun LibraryScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "$itemCount items",
+                        text = stringResource(R.string.items_count, itemCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -147,7 +147,7 @@ fun LibraryScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "New Playlist",
+                        contentDescription = stringResource(R.string.new_playlist),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -160,10 +160,17 @@ fun LibraryScreen(
             ) {
                 items(filters) { filter ->
                     val isSelected = selectedFilter == filter
+                    val filterLabel = when (filter) {
+                        "Playlists" -> stringResource(R.string.library_filter_playlists)
+                        "Artists" -> stringResource(R.string.library_filter_artists)
+                        "Albums" -> stringResource(R.string.library_filter_albums)
+                        "Downloaded" -> stringResource(R.string.library_filter_downloaded)
+                        else -> stringResource(R.string.all_filter)
+                    }
                     FilterChip(
                         selected = isSelected,
                         onClick = { selectedFilter = filter },
-                        label = { Text(filter) },
+                        label = { Text(filterLabel) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = NeonViolet,
                             selectedLabelColor = Color.White,
@@ -205,7 +212,7 @@ fun LibraryScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Favorite,
-                                contentDescription = "Liked Songs",
+                                contentDescription = stringResource(R.string.liked_songs),
                                 tint = Color.White,
                                 modifier = Modifier.size(28.dp)
                             )
@@ -222,14 +229,14 @@ fun LibraryScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "PINNED",
+                                    text = stringResource(R.string.library_pinned_badge),
                                     color = NeonViolet,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Text(
-                                text = "Playlist • ${favoriteSongs.size} tracks",
+                                text = stringResource(R.string.library_playlist_tracks, favoriteSongs.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -255,7 +262,7 @@ fun LibraryScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.History,
-                                contentDescription = "Listening History",
+                                contentDescription = stringResource(R.string.library_history_title),
                                 tint = NeonViolet,
                                 modifier = Modifier.size(28.dp)
                             )
@@ -263,12 +270,12 @@ fun LibraryScreen(
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Listening History",
+                                text = stringResource(R.string.library_history_title),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Recently played tracks",
+                                text = stringResource(R.string.library_history_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -323,7 +330,7 @@ fun LibraryScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Playlist • ${playlist.creatorName} • ${playlist.songCount} tracks",
+                                text = stringResource(R.string.library_playlist_meta, playlist.creatorName, playlist.songCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -333,7 +340,7 @@ fun LibraryScreen(
                             IconButton(onClick = { menuExpanded = true }) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Playlist options",
+                                    contentDescription = stringResource(R.string.library_playlist_options),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -342,21 +349,21 @@ fun LibraryScreen(
                                 onDismissRequest = { menuExpanded = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Edit details") },
+                                    text = { Text(stringResource(R.string.edit_details)) },
                                     onClick = {
                                         menuExpanded = false
                                         editTarget = playlist
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Rename") },
+                                    text = { Text(stringResource(R.string.rename)) },
                                     onClick = {
                                         menuExpanded = false
                                         renameTarget = playlist
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         menuExpanded = false
                                         deleteTarget = playlist
@@ -372,7 +379,7 @@ fun LibraryScreen(
                     if (followedArtists.isNotEmpty()) {
                         item {
                             Text(
-                                text = "FOLLOWED ARTISTS",
+                                text = stringResource(R.string.library_followed_artists),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     letterSpacing = 1.2.sp,
                                     fontWeight = FontWeight.Bold,
@@ -423,7 +430,7 @@ fun LibraryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Artist • ${artist.topSongs.size} tracks",
+                                        text = stringResource(R.string.library_artist_tracks, artist.topSongs.size),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -433,7 +440,7 @@ fun LibraryScreen(
                     } else if (selectedFilter == "Artists") {
                         item {
                             Text(
-                                text = "No followed artists yet. Tap Follow on any artist page to save them here.",
+                                text = stringResource(R.string.library_no_followed_artists),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 16.dp)
@@ -446,7 +453,7 @@ fun LibraryScreen(
                     if (albums.isNotEmpty()) {
                         item {
                             Text(
-                                text = "ALBUMS",
+                                text = stringResource(R.string.library_albums_header),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     letterSpacing = 1.2.sp,
                                     fontWeight = FontWeight.Bold,
@@ -497,7 +504,7 @@ fun LibraryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Album • ${album.artist} • ${album.releaseYear}",
+                                        text = stringResource(R.string.library_album_meta, album.artist, album.releaseYear),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -509,7 +516,7 @@ fun LibraryScreen(
                     } else if (selectedFilter == "Albums") {
                         item {
                             Text(
-                                text = "No albums available yet.",
+                                text = stringResource(R.string.library_no_albums),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 16.dp)
@@ -537,12 +544,12 @@ fun LibraryScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DownloadDone,
-                                    contentDescription = "No downloads",
+                                    contentDescription = stringResource(R.string.library_no_downloads),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = "No downloaded tracks yet.",
+                                    text = stringResource(R.string.library_no_downloads),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -568,7 +575,7 @@ fun LibraryScreen(
 
     editTarget?.let { target ->
         PlaylistDetailsDialog(
-            title = "Edit Playlist",
+            title = stringResource(R.string.playlist_edit_title),
             initialName = target.name,
             initialDescription = target.description,
             initialIsPublic = target.isPublic,
@@ -585,7 +592,7 @@ fun LibraryScreen(
         val isValid = newName.trim().length in 1..100
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename Playlist", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.playlist_rename_title), fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = newName,
@@ -673,12 +680,16 @@ internal fun PlaylistDetailsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Public Playlist",
+                            text = stringResource(R.string.playlist_public_label),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (isPublic) "Visible on your profile" else "Private to you",
+                            text = if (isPublic) {
+                                stringResource(R.string.playlist_public_desc)
+                            } else {
+                                stringResource(R.string.playlist_private_desc)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -723,14 +734,14 @@ internal fun DeletePlaylistConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Delete Playlist", fontWeight = FontWeight.Bold) },
-        text = { Text("Delete \"$playlistName\"? This cannot be undone.") },
+        title = { Text(stringResource(R.string.playlist_delete_title), fontWeight = FontWeight.Bold) },
+        text = { Text(stringResource(R.string.playlist_delete_confirm, playlistName)) },
         confirmButton = {
             Button(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             ) {
-                Text("Delete")
+                Text(stringResource(R.string.delete))
             }
         },
         dismissButton = {

@@ -25,8 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.melodia.app.R
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.DarkBackground
@@ -60,12 +62,12 @@ fun FavoritesScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.nav_back),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Text(
-                    text = "Liked Songs (${songs.size})",
+                    text = stringResource(R.string.favorites_title_count, songs.size),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -84,14 +86,14 @@ fun FavoritesScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
-                        Text("Play All", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.play_all), fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = onShuffleAll,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.Shuffle, contentDescription = null)
-                        Text("Shuffle")
+                        Text(stringResource(R.string.shuffle))
                     }
                 }
             }
@@ -105,13 +107,13 @@ fun FavoritesScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "No liked songs yet",
+                        text = stringResource(R.string.favorites_empty_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Tap the heart icon on any track to save it here.",
+                        text = stringResource(R.string.favorites_empty_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -133,7 +133,7 @@ fun SettingsScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.nav_back),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -167,7 +167,7 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Person,
-                            contentDescription = "Avatar",
+                            contentDescription = stringResource(R.string.settings_avatar_cd),
                             tint = Color.White,
                             modifier = Modifier.size(28.dp)
                         )
@@ -176,16 +176,16 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = currentUser?.displayName ?: "Guest User",
+                                text = currentUser?.displayName ?: stringResource(R.string.settings_guest_user),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             val badgeLabel = when {
-                                currentUser?.isGuest == true -> "GUEST"
-                                currentUser?.role == "admin" -> "ADMIN"
-                                currentUser?.role == "artist" -> "ARTIST"
-                                else -> "MEMBER"
+                                currentUser?.isGuest == true -> stringResource(R.string.settings_role_guest)
+                                currentUser?.role == "admin" -> stringResource(R.string.settings_role_admin)
+                                currentUser?.role == "artist" -> stringResource(R.string.settings_role_artist)
+                                else -> stringResource(R.string.settings_role_member)
                             }
                             val badgeColor = when {
                                 currentUser?.isGuest == true -> CyanAccent
@@ -233,11 +233,15 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("DARK" to "Dark", "LIGHT" to "Light", "SYSTEM" to "System").forEach { (key, label) ->
+                        listOf(
+                            "DARK" to R.string.theme_dark,
+                            "LIGHT" to R.string.theme_light,
+                            "SYSTEM" to R.string.theme_system
+                        ).forEach { (key, labelRes) ->
                             FilterChip(
                                 selected = themeMode == key,
                                 onClick = { onThemeModeChange(key) },
-                                label = { Text(label) },
+                                label = { Text(stringResource(labelRes)) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = NeonViolet,
                                     selectedLabelColor = Color.White,
@@ -294,12 +298,12 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Download over Wi-Fi only",
+                                text = stringResource(R.string.settings_wifi_only_title),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Avoid mobile data charges when saving songs offline",
+                                text = stringResource(R.string.settings_wifi_only_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -358,7 +362,7 @@ fun SettingsScreen(
                             )
                             val usedMb = "%.1f MB".format(melodiaUsedBytes / (1024.0 * 1024.0))
                             Text(
-                                text = "Encrypted Offline Audio: $usedMb",
+                                text = stringResource(R.string.settings_encrypted_usage, usedMb),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -366,7 +370,11 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = {
                                 onClearCache()
-                                Toast.makeText(context, "Cache cleared successfully", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_cache_cleared),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             },
                             shape = RoundedCornerShape(16.dp)
                         ) {
@@ -471,7 +479,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "Creator / Artist Verification",
+                                text = stringResource(R.string.settings_artist_verify_title),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -479,14 +487,17 @@ fun SettingsScreen(
                             when (currentUser.artistRequestStatus) {
                                 "pending" -> {
                                     Text(
-                                        text = "Pending Admin approval for \"${currentUser.requestedArtistName ?: currentUser.displayName}\".",
+                                        text = stringResource(
+                                            R.string.settings_artist_pending,
+                                            currentUser.requestedArtistName ?: currentUser.displayName
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = CyanAccent
                                     )
                                 }
                                 "rejected" -> {
                                     Text(
-                                        text = "Your previous artist request was declined. You can submit a new request.",
+                                        text = stringResource(R.string.settings_artist_rejected),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -499,12 +510,12 @@ fun SettingsScreen(
                                         shape = RoundedCornerShape(20.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("Apply Again as Artist")
+                                        Text(stringResource(R.string.settings_artist_apply_again))
                                     }
                                 }
                                 else -> {
                                     Text(
-                                        text = "Want to publish your own tracks and albums? Request an Artist account (requires Admin approval).",
+                                        text = stringResource(R.string.settings_artist_request_desc),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -517,7 +528,7 @@ fun SettingsScreen(
                                         shape = RoundedCornerShape(20.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("Request Artist Account")
+                                        Text(stringResource(R.string.settings_artist_request_btn))
                                     }
                                 }
                             }
@@ -532,7 +543,7 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Sign In or Register for Full Lossless")
+                        Text(stringResource(R.string.settings_sign_in_full))
                     }
                 } else {
                     OutlinedButton(
@@ -540,7 +551,7 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Sign Out")
+                        Text(stringResource(R.string.settings_sign_out))
                     }
                 }
 
@@ -557,17 +568,17 @@ fun SettingsScreen(
     if (showArtistRequestDialog) {
         AlertDialog(
             onDismissRequest = { showArtistRequestDialog = false },
-            title = { Text("Request Artist Account") },
+            title = { Text(stringResource(R.string.settings_artist_request_btn)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter your artist / stage name. An administrator will review and approve your profile.",
+                        text = stringResource(R.string.settings_artist_dialog_desc),
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = artistStageNameInput,
                         onValueChange = { artistStageNameInput = it },
-                        label = { Text("Artist / Stage Name") },
+                        label = { Text(stringResource(R.string.settings_artist_stage_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -584,12 +595,12 @@ fun SettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)
                 ) {
-                    Text("Submit Request")
+                    Text(stringResource(R.string.settings_submit_request))
                 }
             },
             dismissButton = {
                 OutlinedButton(onClick = { showArtistRequestDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )

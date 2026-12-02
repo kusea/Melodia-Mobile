@@ -207,11 +207,11 @@ class DownloadRepositoryImpl(
         workManager.cancelUniqueWork("download_$songId")
     }
 
-    override suspend fun resumeDownload(songId: String) {
+    override suspend fun resumeDownload(songId: String): DownloadEnqueueOutcome? {
         val song = pendingMetadata.value[songId]
             ?: catalogRepository.getSongById(songId).firstOrNull()
-            ?: return
-        enqueueDownload(song, allowCellularOnce = false)
+            ?: return null
+        return enqueueDownload(song, allowCellularOnce = false)
     }
 
     override suspend fun deleteDownload(songId: String) {
