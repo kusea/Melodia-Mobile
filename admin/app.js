@@ -28,7 +28,20 @@ const state = {
   pickerContext: null, // { mode, multi, items, selectedIds: Set, extra }
   assignContext: null, // { type: 'artist'|'genre'|'album'|'playlist', targetId, targetLabel, checkedIds: Set }
   jsonPatchContext: null, // { type, docId }
-  exportJsonContext: null // { type }
+  exportJsonContext: null, // { type }
+  player: {
+    mode: null, // 'catalog' | 'form' | null
+    songId: null,
+    title: "",
+    artist: "",
+    coverUrl: "",
+    audioUrl: "",
+    lyrics: "",
+    parsedLyrics: { lines: [], isSynced: false },
+    activeLineIndex: -1,
+    drawerOpen: true,
+    detectedDurationSec: 0
+  }
 };
 
 const savedCfg = localStorage.getItem("melodia_fb_cfg");
@@ -811,6 +824,7 @@ window.editSong = (songId) => {
       }))
     : [];
   renderSongPickersUI();
+  window.onSongLyricsInput();
   window.switchTab("songs");
   window.scrollTo({ top: 0, behavior: "smooth" });
 };
@@ -831,6 +845,7 @@ window.resetSongForm = () => {
   state.songPlaylistIds = [];
   state.songCredits = [];
   renderSongPickersUI();
+  window.onSongLyricsInput();
 };
 
 window.deleteSong = async (songId) => {
@@ -1042,6 +1057,14 @@ function renderSongsTable() {
 
     const actTd = document.createElement("td");
     actTd.className = "actions-cell";
+    const audioEl = document.getElementById("adminAudioElement");
+    const isThisPlaying = state.player.mode === "catalog" &&
+      state.player.songId === s.id &&
+      audioEl &&
+      !audioEl.paused;
+    actTd.appendChild(
+      makeBtn(isThisPlaying ? "⏸ Pause" : "▶ Play", isThisPlaying ? "secondary sm" : "sm", () => window.playCatalogSongInAdmin(s.id))
+    );
     actTd.appendChild(makeBtn("Edit", "ghost sm", () => window.editSong(s.id)));
     actTd.appendChild(makeBtn("JSON", "warning sm", () => window.openJsonPatchModal("songs", s.id)));
     actTd.appendChild(makeBtn("Delete", "danger sm", () => window.deleteSong(s.id)));
@@ -3570,3 +3593,418 @@ window.setUserStatus = async (uid, status) => {
 };
 
 renderSongPickersUI();
+
+// ==================== ADMIN AUDIO PLAYER & LRC SYNC PREVIEW ====================
+
+const ADMIN_DEFAULT_COVER = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44'><rect width='44' height='44' rx='8' fill='%23242136'/><text x='50%' y='56%' text-anchor='middle' font-size='20' fill='%237f5af0'>&#9835;</text></svg>";
+const LRC_TAG_REGEX = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+const LRC_META_REGEX = /^\[[a-zA-Z]+:.*\]$/;
+let playerSyncFrameId = null;
+
+function parseAdminLyrics(lrcText) {
+  const raw = String(lrcText || "");
+  if (!raw.trim()) return { lines: [], isSynced: false };
+  const normalized = raw.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n");
+  const rawLines = normalized.split(/\r?\n/);
+  const syncedLines = [];
+
+  for (const rawLine of rawLines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    LRC_TAG_REGEX.lastIndex = 0;
+    const matches = [...line.matchAll(LRC_TAG_REGEX)];
+    if (matches.length > 0) {
+      const last = matches[matches.length - 1];
+      const text = line.slice(last.index + last[0].length).trim();
+      if (text) {
+        for (const m of matches) {
+          const min = parseInt(m[1], 10) || 0;
+          const sec = parseInt(m[2], 10) || 0;
+          const frac = m[3] || "";
+          const ms = frac ? (parseInt(frac.padEnd(3, "0").slice(0, 3), 10) || 0) : 0;
+          syncedLines.push({ timestampMs: (min * 60 + sec) * 1000 + ms, text });
+        }
+      }
+    }
+  }
+
+  if (syncedLines.length > 0) {
+    syncedLines.sort((a, b) => a.timestampMs - b.timestampMs);
+    return { lines: syncedLines, isSynced: true };
+  }
+
+  const plainLines = rawLines
+    .map((l) => l.trim())
+    .filter((l) => l && !LRC_META_REGEX.test(l))
+    .map((text) => ({ timestampMs: 0, text }));
+  return { lines: plainLines, isSynced: false };
+}
+
+function formatLrcTimestamp(seconds, includeBrackets = true) {
+  const safeMs = Math.max(0, Math.round((Number(seconds) || 0) * 1000));
+  const totalSec = Math.floor(safeMs / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  const centis = Math.floor((safeMs % 1000) / 10);
+  const body = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(centis).padStart(2, "0")}`;
+  return includeBrackets ? `[${body}]` : body;
+}
+
+function findActiveLyricIndex(parsed, positionMs) {
+  if (!parsed || !parsed.isSynced || !parsed.lines.length) return -1;
+  let active = -1;
+  for (let i = 0; i < parsed.lines.length; i++) {
+    if (positionMs >= parsed.lines[i].timestampMs) {
+      active = i;
+    } else {
+      break;
+    }
+  }
+  return active;
+}
+
+function renderLyricsLinesInto(containerEl, parsed, emptyHintText) {
+  if (!containerEl) return;
+  containerEl.innerHTML = "";
+  if (!parsed.lines.length) {
+    const emptyEl = document.createElement("div");
+    emptyEl.className = "hint";
+    emptyEl.style.padding = "8px";
+    emptyEl.textContent = emptyHintText;
+    containerEl.appendChild(emptyEl);
+    return;
+  }
+
+  parsed.lines.forEach((line, idx) => {
+    const row = document.createElement("div");
+    row.className = "lyric-line";
+    row.dataset.lyricIndex = String(idx);
+
+    const timeSpan = document.createElement("span");
+    timeSpan.className = "lyric-time";
+    timeSpan.textContent = parsed.isSynced ? formatLrcTimestamp(line.timestampMs / 1000) : `[#${idx + 1}]`;
+
+    const textSpan = document.createElement("span");
+    textSpan.textContent = line.text;
+
+    row.appendChild(timeSpan);
+    row.appendChild(textSpan);
+
+    if (parsed.isSynced) {
+      row.title = `Nhấn để tua tới ${formatLrcTimestamp(line.timestampMs / 1000)}`;
+      row.onclick = () => seekAdminAudioToMs(line.timestampMs);
+    }
+    containerEl.appendChild(row);
+  });
+}
+
+function seekAdminAudioToMs(timestampMs) {
+  const audioEl = document.getElementById("adminAudioElement");
+  if (!audioEl || !audioEl.src) {
+    showToast("Hãy bấm Play hoặc Nghe thử một bài hát trước khi tua lời.", "warn");
+    return;
+  }
+  const targetSec = Math.max(0, timestampMs / 1000);
+  audioEl.currentTime = targetSec;
+  if (audioEl.paused) {
+    audioEl.play().catch((err) => {
+      setStatus("adminPlayerStatus", "Không thể phát audio: " + err.message, true);
+    });
+  }
+  syncAdminLyricsHighlight(true);
+}
+
+function applyHighlightToContainer(containerEl, activeIdx, shouldScroll) {
+  if (!containerEl) return;
+  const rows = containerEl.querySelectorAll(".lyric-line");
+  let activeRow = null;
+  rows.forEach((row) => {
+    const idx = Number(row.dataset.lyricIndex);
+    const isMatch = idx === activeIdx;
+    row.classList.toggle("active", isMatch);
+    if (isMatch) activeRow = row;
+  });
+  if (shouldScroll && activeRow) {
+    activeRow.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+function syncAdminLyricsHighlight(forceScroll = false) {
+  const audioEl = document.getElementById("adminAudioElement");
+  const currentSec = audioEl ? (audioEl.currentTime || 0) : 0;
+  const currentMs = currentSec * 1000;
+  const formattedTag = formatLrcTimestamp(currentSec);
+
+  const playerTs = document.getElementById("adminPlayerTimestamp");
+  if (playerTs) playerTs.textContent = formattedTag;
+
+  const formTs = document.getElementById("formLyricsTimeBadge");
+  if (formTs) formTs.textContent = formattedTag;
+
+  const drawerList = document.getElementById("adminPlayerLyricsList");
+  const drawerActive = findActiveLyricIndex(state.player.parsedLyrics, currentMs);
+  const drawerChanged = drawerActive !== state.player.activeLineIndex;
+  state.player.activeLineIndex = drawerActive;
+  applyHighlightToContainer(drawerList, drawerActive, forceScroll || drawerChanged);
+
+  const formParsed = parseAdminLyrics(document.getElementById("songLyrics")?.value || "");
+  const formActive = findActiveLyricIndex(formParsed, currentMs);
+  applyHighlightToContainer(document.getElementById("formLyricsPreviewList"), formActive, forceScroll || drawerChanged);
+}
+
+function startAdminSyncLoop() {
+  if (playerSyncFrameId !== null) return;
+  const step = () => {
+    const audioEl = document.getElementById("adminAudioElement");
+    syncAdminLyricsHighlight(false);
+    if (audioEl && !audioEl.paused && !audioEl.ended) {
+      playerSyncFrameId = requestAnimationFrame(step);
+    } else {
+      playerSyncFrameId = null;
+    }
+  };
+  playerSyncFrameId = requestAnimationFrame(step);
+}
+
+function stopAdminSyncLoop() {
+  if (playerSyncFrameId !== null) {
+    cancelAnimationFrame(playerSyncFrameId);
+    playerSyncFrameId = null;
+  }
+}
+
+function updatePlayerDrawerVisibility() {
+  const drawer = document.getElementById("adminPlayerLyricsDrawer");
+  const btn = document.getElementById("adminPlayerLyricsToggleBtn");
+  if (!drawer || !btn) return;
+  drawer.classList.toggle("open", state.player.drawerOpen);
+  btn.textContent = state.player.drawerOpen ? "Ẩn lời" : "Lời bài hát";
+}
+
+function renderPlayerMetadataAndLyrics() {
+  document.getElementById("adminPlayerTitle").textContent = state.player.title || "Untitled";
+  const prefix = state.player.mode === "form" ? "[Form Preview] " : "";
+  document.getElementById("adminPlayerSub").textContent = `${prefix}${state.player.artist || "Unknown Artist"}`;
+
+  const coverEl = document.getElementById("adminPlayerCover");
+  coverEl.onerror = () => { coverEl.src = ADMIN_DEFAULT_COVER; };
+  coverEl.src = state.player.coverUrl || ADMIN_DEFAULT_COVER;
+
+  state.player.parsedLyrics = parseAdminLyrics(state.player.lyrics);
+  const badge = document.getElementById("adminPlayerSyncBadge");
+  if (badge) {
+    if (!state.player.parsedLyrics.lines.length) {
+      badge.textContent = "No Lyrics";
+    } else {
+      badge.textContent = state.player.parsedLyrics.isSynced
+        ? `Synced LRC (${state.player.parsedLyrics.lines.length} dòng)`
+        : `Plain Text (${state.player.parsedLyrics.lines.length} dòng)`;
+    }
+  }
+  renderLyricsLinesInto(
+    document.getElementById("adminPlayerLyricsList"),
+    state.player.parsedLyrics,
+    "Bài hát này chưa có lời (lyrics)."
+  );
+  syncAdminLyricsHighlight(true);
+}
+
+function loadTrackIntoAdminPlayer(track, { autoPlay = true, openDrawer = true } = {}) {
+  const audioUrl = String(track.audioUrl || "").trim();
+  if (!/^https?:\/\//i.test(audioUrl)) {
+    showToast("Audio URL không hợp lệ (phải bắt đầu bằng http:// hoặc https://).", "error");
+    return;
+  }
+
+  const bar = document.getElementById("adminPlayerBar");
+  const audioEl = document.getElementById("adminAudioElement");
+  bar.classList.add("open");
+  document.body.classList.add("player-open");
+
+  const isSameUrl = state.player.audioUrl === audioUrl;
+  state.player.mode = track.mode;
+  state.player.songId = track.songId || null;
+  state.player.title = track.title || "Untitled";
+  state.player.artist = track.artist || "Unknown Artist";
+  state.player.coverUrl = track.coverUrl || "";
+  state.player.audioUrl = audioUrl;
+  state.player.lyrics = track.lyrics || "";
+  state.player.activeLineIndex = -1;
+  state.player.drawerOpen = openDrawer;
+
+  setStatus("adminPlayerStatus", "");
+  updatePlayerDrawerVisibility();
+  renderPlayerMetadataAndLyrics();
+
+  if (!isSameUrl || !audioEl.src) {
+    state.player.detectedDurationSec = 0;
+    document.getElementById("applyAudioDurationBtn").style.display = "none";
+    audioEl.src = audioUrl;
+    audioEl.load();
+  }
+
+  if (autoPlay) {
+    audioEl.play().catch((err) => {
+      setStatus("adminPlayerStatus", "Trình duyệt chặn tự phát hoặc lỗi URL audio: " + err.message, true);
+    });
+  }
+  renderSongsTable();
+}
+
+window.playCatalogSongInAdmin = (songId) => {
+  const s = state.songs.find((x) => x.id === songId);
+  if (!s) return;
+  const audioEl = document.getElementById("adminAudioElement");
+  if (state.player.mode === "catalog" && state.player.songId === s.id && audioEl && audioEl.src) {
+    if (audioEl.paused) {
+      audioEl.play().catch((err) => setStatus("adminPlayerStatus", "Playback error: " + err.message, true));
+    } else {
+      audioEl.pause();
+    }
+    return;
+  }
+  const artistInfo = resolveSongArtistInfo(s);
+  loadTrackIntoAdminPlayer({
+    mode: "catalog",
+    songId: s.id,
+    title: s.title || s.id,
+    artist: artistInfo.artists.length ? artistInfo.artists.join(", ") : (s.artist || "Unknown Artist"),
+    coverUrl: s.coverUrl || "",
+    audioUrl: s.audioUrl || "",
+    lyrics: s.lyrics || ""
+  });
+};
+
+window.previewSongFormAudio = () => {
+  const audioUrl = document.getElementById("songAudioUrl")?.value.trim() || "";
+  const title = document.getElementById("songTitle")?.value.trim() || "Song Draft";
+  const coverUrl = document.getElementById("songCoverUrl")?.value.trim() || "";
+  const lyrics = document.getElementById("songLyrics")?.value || "";
+  const artistNames = state.songArtistIds
+    .map((id) => state.artists.find((a) => a.id === id)?.name)
+    .filter(Boolean);
+
+  loadTrackIntoAdminPlayer({
+    mode: "form",
+    songId: state.editing.songId || "draft",
+    title,
+    artist: artistNames.join(", ") || "Draft Artist",
+    coverUrl,
+    audioUrl,
+    lyrics
+  });
+};
+
+window.onSongLyricsInput = () => {
+  const lyrics = document.getElementById("songLyrics")?.value || "";
+  const parsed = parseAdminLyrics(lyrics);
+  renderLyricsLinesInto(
+    document.getElementById("formLyricsPreviewList"),
+    parsed,
+    "Nhập lời LRC bên trái và bấm Nghe thử (hoặc ▶ Play từ bảng bên dưới) để kiểm tra khớp lời theo thời gian thực."
+  );
+  if (state.player.mode === "form") {
+    state.player.lyrics = lyrics;
+    renderPlayerMetadataAndLyrics();
+  } else {
+    syncAdminLyricsHighlight(false);
+  }
+};
+
+window.insertPlayerTimestampToLyrics = () => {
+  const textarea = document.getElementById("songLyrics");
+  const audioEl = document.getElementById("adminAudioElement");
+  if (!textarea) return;
+  const tag = formatLrcTimestamp(audioEl ? audioEl.currentTime : 0);
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? start;
+  const before = textarea.value.slice(0, start);
+  const after = textarea.value.slice(end);
+  const prefixNewline = before.length > 0 && !before.endsWith("\n") && start === textarea.value.length ? "\n" : "";
+  const inserted = `${prefixNewline}${tag}`;
+  textarea.value = before + inserted + after;
+  const nextCaret = before.length + inserted.length;
+  textarea.focus();
+  textarea.setSelectionRange(nextCaret, nextCaret);
+  window.onSongLyricsInput();
+};
+
+window.applyAudioDurationToForm = () => {
+  if (state.player.detectedDurationSec > 0) {
+    document.getElementById("songDuration").value = String(state.player.detectedDurationSec);
+    showToast(`Đã cập nhật Duration = ${state.player.detectedDurationSec}s từ file audio.`);
+  }
+};
+
+window.toggleAdminLyricsDrawer = () => {
+  state.player.drawerOpen = !state.player.drawerOpen;
+  updatePlayerDrawerVisibility();
+  if (state.player.drawerOpen) {
+    syncAdminLyricsHighlight(true);
+  }
+};
+
+window.setAdminPlaybackRate = (rate) => {
+  const audioEl = document.getElementById("adminAudioElement");
+  const numeric = parseFloat(rate);
+  if (audioEl && Number.isFinite(numeric) && numeric > 0) {
+    audioEl.playbackRate = numeric;
+  }
+};
+
+window.closeAdminPlayer = () => {
+  const audioEl = document.getElementById("adminAudioElement");
+  if (audioEl) {
+    audioEl.pause();
+    audioEl.removeAttribute("src");
+    audioEl.load();
+  }
+  stopAdminSyncLoop();
+  state.player.mode = null;
+  state.player.songId = null;
+  state.player.audioUrl = "";
+  state.player.activeLineIndex = -1;
+  document.getElementById("adminPlayerBar")?.classList.remove("open");
+  document.body.classList.remove("player-open");
+  renderSongsTable();
+};
+
+(function initAdminAudioListeners() {
+  const audioEl = document.getElementById("adminAudioElement");
+  if (!audioEl) return;
+
+  audioEl.addEventListener("play", () => {
+    startAdminSyncLoop();
+    renderSongsTable();
+  });
+  audioEl.addEventListener("pause", () => {
+    stopAdminSyncLoop();
+    syncAdminLyricsHighlight(false);
+    renderSongsTable();
+  });
+  audioEl.addEventListener("ended", () => {
+    stopAdminSyncLoop();
+    syncAdminLyricsHighlight(false);
+    renderSongsTable();
+  });
+  audioEl.addEventListener("seeked", () => syncAdminLyricsHighlight(true));
+  audioEl.addEventListener("timeupdate", () => syncAdminLyricsHighlight(false));
+  audioEl.addEventListener("loadedmetadata", () => {
+    if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
+      const secs = Math.max(1, Math.round(audioEl.duration));
+      state.player.detectedDurationSec = secs;
+      const btn = document.getElementById("applyAudioDurationBtn");
+      if (btn) {
+        btn.textContent = `Dùng duration (${secs}s)`;
+        btn.style.display = "inline-block";
+      }
+    }
+  });
+  audioEl.addEventListener("error", () => {
+    stopAdminSyncLoop();
+    setStatus("adminPlayerStatus", "Không tải được audio từ URL này (kiểm tra link Cloudinary hoặc định dạng âm thanh).", true);
+    renderSongsTable();
+  });
+
+  window.onSongLyricsInput();
+})();

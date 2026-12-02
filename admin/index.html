@@ -153,8 +153,26 @@
           </datalist>
           <div class="hint">Ghi nhận nhạc sĩ, viết lời, producer, hòa âm... (tối đa 30 mục). Có thể liên kết Linked Artist nếu người đó có hồ sơ trên hệ thống.</div>
         </div>
-        <label>LRC Lyrics (optional)</label>
-        <textarea id="songLyrics" rows="10" placeholder="[00:00.00]Line 1"></textarea>
+        <div class="lyrics-editor-header">
+          <label for="songLyrics">LRC Lyrics (optional) &amp; Live Sync Check</label>
+          <div class="lyrics-editor-actions">
+            <button type="button" class="secondary sm" onclick="previewSongFormAudio()">&#9654; Nghe thử URL trong Form</button>
+            <button type="button" class="ghost sm" onclick="insertPlayerTimestampToLyrics()">+ Chèn mốc [mm:ss.xx]</button>
+            <button type="button" id="applyAudioDurationBtn" class="ghost sm" style="display:none;" onclick="applyAudioDurationToForm()">Dùng duration (0s)</button>
+          </div>
+        </div>
+        <div class="lyrics-editor-grid">
+          <textarea id="songLyrics" rows="10" placeholder="[00:00.00]Line 1" oninput="onSongLyricsInput()"></textarea>
+          <div class="lyrics-preview-box">
+            <div class="lyrics-preview-header">
+              <span>Live LRC Sync Preview (click dòng để tua)</span>
+              <span id="formLyricsTimeBadge" class="pill mono">[00:00.00]</span>
+            </div>
+            <div id="formLyricsPreviewList" class="lyrics-preview-list">
+              <div class="hint" style="padding:8px;">Nhập lời LRC bên trái và bấm Nghe thử (hoặc ▶ Play từ bảng bên dưới) để kiểm tra khớp lời theo thời gian thực.</div>
+            </div>
+          </div>
+        </div>
         <div class="btn-row">
           <button id="songSubmitBtn" onclick="saveSong()">Publish Song</button>
           <button id="songCancelEditBtn" class="ghost" style="display:none" onclick="resetSongForm()">Cancel Edit</button>
@@ -720,6 +738,46 @@
   </div>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- ==================== STICKY AUDIO & LRC SYNC PLAYER ==================== -->
+  <div id="adminPlayerBar" class="admin-player-bar" role="region" aria-label="Audio & LRC Sync Player">
+    <div class="admin-player-inner">
+      <div id="adminPlayerLyricsDrawer" class="admin-player-drawer">
+        <div class="lyrics-preview-header">
+          <span>Lời bài hát đồng bộ — nhấn vào một dòng để tua tới đúng đoạn đó</span>
+          <span id="adminPlayerSyncBadge" class="pill">LRC</span>
+        </div>
+        <div id="adminPlayerLyricsList" class="lyrics-preview-list"></div>
+      </div>
+
+      <div class="admin-player-controls">
+        <div class="admin-player-meta">
+          <img id="adminPlayerCover" class="admin-player-cover" alt="Cover" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44'><rect width='44' height='44' rx='8' fill='%23242136'/><text x='50%' y='56%' text-anchor='middle' font-size='20' fill='%237f5af0'>&#9835;</text></svg>" />
+          <div style="min-width:0; flex:1;">
+            <div id="adminPlayerTitle" class="admin-player-title">Chưa chọn bài hát</div>
+            <div id="adminPlayerSub" class="admin-player-sub">Chọn ▶ Play ở danh sách hoặc Nghe thử trong Form</div>
+          </div>
+        </div>
+
+        <audio id="adminAudioElement" controls preload="metadata"></audio>
+
+        <span id="adminPlayerTimestamp" class="pill mono">[00:00.00]</span>
+
+        <select id="adminPlaybackRate" aria-label="Playback speed" onchange="setAdminPlaybackRate(this.value)">
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+        </select>
+
+        <button type="button" id="adminPlayerLyricsToggleBtn" class="secondary sm" onclick="toggleAdminLyricsDrawer()">Lời bài hát</button>
+        <button type="button" class="ghost sm" onclick="insertPlayerTimestampToLyrics()" title="Chèn mốc thời gian hiện tại vào ô LRC Lyrics">+ [mm:ss]</button>
+        <button type="button" class="ghost sm" onclick="closeAdminPlayer()" title="Đóng trình phát">&#10005;</button>
+      </div>
+
+      <div id="adminPlayerStatus" class="status" style="margin-top:0; min-height:0;"></div>
+    </div>
+  </div>
 
   <script type="module" src="./app.js"></script>
 </body>
