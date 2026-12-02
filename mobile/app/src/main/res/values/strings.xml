@@ -573,4 +573,6 @@
     <string name="msg_exported_mp3">Saved MP3 to %1$s/%2$s</string>
     <string name="msg_export_mp3_failed">Could not save MP3 file</string>
     <string name="msg_export_mp3_storage_perm">Storage permission is required to save MP3 files on Android 9 and below</string>
+    <string name="home_artist_studio_subtitle">Manage your songs, albums &amp; artist profile</string>
+    <string name="open_action">Open</string>
 </resources>

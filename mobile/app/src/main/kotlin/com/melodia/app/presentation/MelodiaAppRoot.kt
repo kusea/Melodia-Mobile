@@ -515,7 +515,13 @@ fun MelodiaAppRoot(container: AppContainer) {
                         },
                         onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
                         onPlaylistClick = { playlistId -> backStack.push(Screen.PlaylistDetail(playlistId)) },
-                        onOpenSettings = { backStack.push(Screen.Settings) }
+                        onOpenSettings = { backStack.push(Screen.Settings) },
+                        isArtistAccount = currentUser?.role == "artist" && currentUser?.isGuest == false,
+                        onOpenArtistStudio = {
+                            if (currentUser?.role == "artist") {
+                                backStack.push(Screen.ArtistStudio)
+                            }
+                        }
                     )
                 }
 

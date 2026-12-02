@@ -573,4 +573,6 @@
     <string name="msg_exported_mp3">Đã lưu file MP3 vào %1$s/%2$s</string>
     <string name="msg_export_mp3_failed">Không thể lưu file MP3</string>
     <string name="msg_export_mp3_storage_perm">Cần cấp quyền bộ nhớ để lưu file MP3 trên Android 9 trở xuống</string>
+    <string name="home_artist_studio_subtitle">Quản lý bài hát, album và hồ sơ nghệ sĩ của bạn</string>
+    <string name="open_action">Mở</string>
 </resources>
