@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
@@ -85,6 +86,7 @@ fun DownloadsScreen(
     onPauseTask: (String) -> Unit = {},
     onCancelTask: (String) -> Unit = {},
     onRetryDownload: (String) -> Unit = {},
+    onExportMp3: (Song) -> Unit = {},
     isStandaloneOfflineMode: Boolean = false,
     onBackToAuth: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -560,6 +562,13 @@ fun DownloadsScreen(
                                 song = song,
                                 onSongClick = { onSongClick(song) },
                                 onMoreClick = { onSongMoreClick(song) }
+                            )
+                        }
+                        IconButton(onClick = { onExportMp3(song) }) {
+                            Icon(
+                                imageVector = Icons.Default.SaveAlt,
+                                contentDescription = stringResource(R.string.downloads_export_mp3_cd),
+                                tint = CyanAccent
                             )
                         }
                         IconButton(onClick = { onDeleteDownload(song.id) }) {

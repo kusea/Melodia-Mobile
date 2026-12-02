@@ -89,7 +89,8 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             localDownloadStore = localDownloadStore,
             settingsDataStore = settingsDataStore,
             authRepository = authRepository,
-            catalogRepository = catalogRepository
+            catalogRepository = catalogRepository,
+            isOnlineProvider = { networkMonitor.isOnline.value }
         )
     }
     private val playbackQueueStore: PlaybackQueueStore by lazy {

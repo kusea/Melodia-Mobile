@@ -45,8 +45,15 @@ interface DownloadRepository {
     suspend fun deleteDownload(songId: String)
     suspend fun clearTransientDownloadsOnLogout() {}
     suspend fun clearAllDownloads() {}
+    suspend fun exportMp3ToDevice(song: Song): Result<Mp3ExportResult> =
+        Result.failure(UnsupportedOperationException())
     fun getStorageInfo(): Flow<StorageInfo>
 }
+
+data class Mp3ExportResult(
+    val fileName: String,
+    val relativeFolder: String
+)
 
 data class StorageInfo(
     val melodiaUsedBytes: Long,

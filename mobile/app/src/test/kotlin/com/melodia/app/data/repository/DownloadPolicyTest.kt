@@ -3,7 +3,9 @@ package com.melodia.app.data.repository
 import androidx.work.NetworkType
 import com.melodia.app.data.local.downloads.DownloadGuardPolicy
 import com.melodia.app.data.local.downloads.DownloadedSongRecord
+import com.melodia.app.data.local.downloads.ExportAudioSource
 import com.melodia.app.data.local.downloads.LocalDownloadStore
+import com.melodia.app.data.local.downloads.Mp3ExportPolicy
 import com.melodia.app.data.local.downloads.PausedDownloadRecord
 import com.melodia.app.domain.repository.DownloadEnqueueOutcome
 import kotlinx.coroutines.flow.first
@@ -587,5 +589,90 @@ class DownloadPolicyTest {
         // Second user does NOT inherit migrated legacy files
         scopedStore.setActiveUser("user_b")
         assertTrue(scopedStore.getAllRecords().isEmpty())
+    }
+
+    @Test
+    fun mp3ExportPolicy_buildMp3FileName_sanitizesIllegalCharsAndFallbacks() {
+        assertEquals(
+            "Midnight Echoes - Aurora Waves.mp3",
+            Mp3ExportPolicy.buildMp3FileName("Midnight Echoes", "Aurora Waves")
+        )
+        assertEquals(
+            "A B C - Artist D.mp3",
+            Mp3ExportPolicy.buildMp3FileName("A/B:C*?", "Artist|D")
+        )
+        assertEquals(
+            "Solo Track.mp3",
+            Mp3ExportPolicy.buildMp3FileName("Solo Track", "")
+        )
+        assertEquals(
+            "melodia_track.mp3",
+            Mp3ExportPolicy.buildMp3FileName("...", "///")
+        )
+    }
+
+    @Test
+    fun mp3ExportPolicy_resolveAudioSource_prefersLocalEncryptedEvenOffline() {
+        val localSource = Mp3ExportPolicy.resolveAudioSource(
+            localEncryptedPath = "/data/user/0/com.melodia.app/files/s_1.enc",
+            audioUrl = "https://example.com/s_1.mp3",
+            isOnline = false
+        )
+        assertEquals(
+            ExportAudioSource.EncryptedLocal("/data/user/0/com.melodia.app/files/s_1.enc"),
+            localSource
+        )
+
+        val remoteSource = Mp3ExportPolicy.resolveAudioSource(
+            localEncryptedPath = null,
+            audioUrl = "https://example.com/s_2.mp3",
+            isOnline = true
+        )
+        assertEquals(
+            ExportAudioSource.RemoteUrl("https://example.com/s_2.mp3"),
+            remoteSource
+        )
+    }
+
+    @Test
+    fun mp3ExportPolicy_resolveAudioSource_rejectsOfflineRemoteAndInvalidUrls() {
+        val offlineError = try {
+            Mp3ExportPolicy.resolveAudioSource(
+                localEncryptedPath = null,
+                audioUrl = "https://example.com/s_3.mp3",
+                isOnline = false
+            )
+            null
+        } catch (e: IllegalStateException) {
+            e
+        }
+        assertTrue(offlineError != null)
+
+        val invalidUrlError = try {
+            Mp3ExportPolicy.resolveAudioSource(
+                localEncryptedPath = null,
+                audioUrl = "ftp://example.com/s_3.mp3",
+                isOnline = true
+            )
+            null
+        } catch (e: IllegalArgumentException) {
+            e
+        }
+        assertTrue(invalidUrlError != null)
+    }
+
+    @Test
+    fun mp3ExportPolicy_allocateUniqueLegacyFile_avoidsCollisions() {
+        val dir = tempFolder.newFolder("melodia_mp3_collision")
+        val first = Mp3ExportPolicy.allocateUniqueLegacyFile(dir, "Song - Artist.mp3")
+        assertEquals("Song - Artist.mp3", first.name)
+        first.writeBytes(byteArrayOf(1, 2))
+
+        val second = Mp3ExportPolicy.allocateUniqueLegacyFile(dir, "Song - Artist.mp3")
+        assertEquals("Song - Artist (1).mp3", second.name)
+        second.writeBytes(byteArrayOf(3, 4))
+
+        val third = Mp3ExportPolicy.allocateUniqueLegacyFile(dir, "Song - Artist.mp3")
+        assertEquals("Song - Artist (2).mp3", third.name)
     }
 }

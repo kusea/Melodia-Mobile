@@ -252,6 +252,55 @@ fun MelodiaAppRoot(container: AppContainer) {
         )
     }
 
+    var pendingExportMp3Song by remember { mutableStateOf<Song?>(null) }
+    val executeMp3Export: (Song) -> Unit = { song ->
+        scope.launch {
+            val progressJob = launch {
+                snackbarHostState.showSnackbar(context.getString(R.string.msg_exporting_mp3, song.title))
+            }
+            val result = container.downloadRepository.exportMp3ToDevice(song)
+            progressJob.cancel()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            result.onSuccess { exported ->
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.msg_exported_mp3, exported.relativeFolder, exported.fileName)
+                )
+            }.onFailure { err ->
+                showErrorSnackbar(err, R.string.msg_export_mp3_failed)
+            }
+        }
+    }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingExportMp3Song
+        pendingExportMp3Song = null
+        if (granted && pending != null) {
+            executeMp3Export(pending)
+        } else if (!granted) {
+            scope.launch {
+                snackbarHostState.showSnackbar(context.getString(R.string.msg_export_mp3_storage_perm))
+            }
+        }
+    }
+    val triggerExportMp3: (Song) -> Unit = { song ->
+        if (currentUser?.isGuest != false) {
+            scope.launch {
+                snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_download))
+            }
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingExportMp3Song = song
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            executeMp3Export(song)
+        }
+    }
+
     val addSongToPlaylistWithFeedback: (String, String, String) -> Unit = { playlistId, playlistName, songId ->
         scope.launch {
             runCatching { container.playlistRepository.addSongToPlaylist(playlistId, songId) }
@@ -647,6 +696,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     }
                             }
                         },
+                        onExportMp3 = triggerExportMp3,
                         isStandaloneOfflineMode = isStandaloneOffline,
                         onBackToAuth = { backStack.pop() }
                     )
@@ -1117,6 +1167,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                     }
                 }
             },
+            onExportMp3 = triggerExportMp3,
             onOpenSleepTimer = { showSleepTimerSheet = true },
             onViewArtist = { artistId ->
                 isNowPlayingExpanded = false

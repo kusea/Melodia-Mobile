@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.melodia.app.data.local.downloads.DownloadGuardPolicy
 import com.melodia.app.data.local.downloads.LocalDownloadStore
+import com.melodia.app.data.local.downloads.Mp3DeviceExporter
 import com.melodia.app.data.local.downloads.PausedDownloadRecord
 import com.melodia.app.data.local.preferences.SettingsDataStore
 import com.melodia.app.domain.model.DownloadStatus
@@ -22,9 +23,12 @@ import com.melodia.app.domain.repository.AuthRepository
 import com.melodia.app.domain.repository.CatalogRepository
 import com.melodia.app.domain.repository.DownloadEnqueueOutcome
 import com.melodia.app.domain.repository.DownloadRepository
+import com.melodia.app.domain.repository.Mp3ExportResult
 import com.melodia.app.domain.repository.StorageInfo
 import com.melodia.app.service.download.DownloadWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -38,7 +42,13 @@ class DownloadRepositoryImpl(
     private val localDownloadStore: LocalDownloadStore,
     private val settingsDataStore: SettingsDataStore,
     private val authRepository: AuthRepository,
-    private val catalogRepository: CatalogRepository
+    private val catalogRepository: CatalogRepository,
+    private val isOnlineProvider: () -> Boolean = { true },
+    private val mp3DeviceExporter: Mp3DeviceExporter = Mp3DeviceExporter(
+        context = context,
+        localDownloadStore = localDownloadStore,
+        isOnlineProvider = isOnlineProvider
+    )
 ) : DownloadRepository {
 
     companion object {
@@ -244,6 +254,17 @@ class DownloadRepositoryImpl(
         runCatching { workManager.pruneWork() }
         pendingMetadata.value = emptyMap()
         localDownloadStore.clearAll()
+    }
+
+    override suspend fun exportMp3ToDevice(song: Song): Result<Mp3ExportResult> {
+        val user = authRepository.getCurrentUser().firstOrNull()
+        if (user == null || user.isGuest) {
+            return Result.failure(IllegalStateException("Sign in required"))
+        }
+        localDownloadStore.setActiveUser(user.id)
+        return withContext(Dispatchers.IO) {
+            runCatching { mp3DeviceExporter.export(song) }
+        }
     }
 
     override fun getStorageInfo(): Flow<StorageInfo> =

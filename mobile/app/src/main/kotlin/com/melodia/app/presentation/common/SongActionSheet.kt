@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +56,7 @@ fun SongActionSheet(
     onAddToPlaylist: (String) -> Unit,
     onPlayNext: (Song) -> Unit,
     onDownload: (Song) -> Unit,
+    onExportMp3: (Song) -> Unit = {},
     onOpenSleepTimer: () -> Unit,
     onViewArtist: (String) -> Unit,
     onViewAlbum: (String) -> Unit,
@@ -149,6 +151,15 @@ fun SongActionSheet(
                 title = stringResource(R.string.action_download),
                 onClick = {
                     onDownload(song)
+                    onDismiss()
+                }
+            )
+
+            ActionRowItem(
+                icon = Icons.Default.SaveAlt,
+                title = stringResource(R.string.action_export_mp3),
+                onClick = {
+                    onExportMp3(song)
                     onDismiss()
                 }
             )
