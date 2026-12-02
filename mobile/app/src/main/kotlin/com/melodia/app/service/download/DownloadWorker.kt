@@ -21,6 +21,7 @@ import com.melodia.app.data.local.downloads.LocalDownloadStore
 import com.melodia.app.data.local.downloads.PausedDownloadRecord
 import com.melodia.app.data.local.preferences.AppLocaleManager
 import com.melodia.app.data.local.security.AesCipherManager
+import com.melodia.app.data.remote.firebase.FirebaseProvider
 import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,6 +36,7 @@ class DownloadWorker(
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
+        const val KEY_USER_ID = "userId"
         const val KEY_SONG_ID = "songId"
         const val KEY_TITLE = "title"
         const val KEY_ARTIST = "artist"
@@ -71,11 +73,21 @@ class DownloadWorker(
         val audioUrl = inputData.getString(KEY_AUDIO_URL) ?: return Result.failure()
         if (!audioUrl.startsWith("http")) return Result.failure()
 
-        val store = LocalDownloadStore.getInstance(File(applicationContext.filesDir, "melodia_downloads"))
-        val startGen = store.currentGeneration()
-        val rawPartFile = store.rawPartFile(songId)
-        val encryptTempFile = File(store.downloadsDir(), "$songId.enc.tmp")
-        val targetFile = File(store.downloadsDir(), "$songId.enc")
+        val userId = inputData.getString(KEY_USER_ID)?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                FirebaseProvider.auth.currentUser?.takeIf { !it.isAnonymous }?.uid
+            }.getOrNull()
+            ?: return Result.failure()
+
+        val store = LocalDownloadStore.getInstance(
+            baseDir = File(applicationContext.filesDir, "melodia_downloads"),
+            userScoped = true
+        )
+        val downloadsDir = store.downloadsDirForUser(userId) ?: return Result.failure()
+        val startGen = store.currentGeneration(userId)
+        val rawPartFile = store.rawPartFile(songId, userId)
+        val encryptTempFile = File(downloadsDir, "$songId.enc.tmp")
+        val targetFile = File(downloadsDir, "$songId.enc")
 
         val existingBytes = if (rawPartFile.exists()) rawPartFile.length() else 0L
         var lastKnownTotalBytes = existingBytes
@@ -90,7 +102,7 @@ class DownloadWorker(
             httpClient.newCall(requestBuilder.build()).execute().use { response ->
                 if (response.code == 416) {
                     rawPartFile.delete()
-                    store.removePausedTask(songId)
+                    store.removePausedTask(songId, userId)
                     cancelNotification(songId)
                     return Result.retry()
                 }
@@ -100,7 +112,7 @@ class DownloadWorker(
                         return Result.retry()
                     }
                     rawPartFile.delete()
-                    store.removePausedTask(songId)
+                    store.removePausedTask(songId, userId)
                     showFinalNotification(songId, "Download failed", title, isError = true)
                     return Result.failure()
                 }
@@ -175,11 +187,11 @@ class DownloadWorker(
                 }
 
                 if (stoppedDuringDownload) {
-                    return handleStopped(store, startGen, songId, title, artist, coverUrl, rawPartFile, lastKnownTotalBytes)
+                    return handleStopped(store, userId, startGen, songId, title, artist, coverUrl, rawPartFile, lastKnownTotalBytes)
                 }
             }
 
-            if (store.isDeleted(songId) || store.currentGeneration() != startGen) {
+            if (store.isDeleted(songId, userId) || store.currentGeneration(userId) != startGen) {
                 rawPartFile.delete()
                 encryptTempFile.delete()
                 cancelNotification(songId)
@@ -221,7 +233,7 @@ class DownloadWorker(
                 sizeBytes = targetFile.length(),
                 downloadedAtEpochMs = System.currentTimeMillis()
             )
-            if (!store.saveRecordIfActive(record, startGen)) {
+            if (!store.saveRecordIfActive(record, startGen, userId)) {
                 targetFile.delete()
                 encryptTempFile.delete()
                 rawPartFile.delete()
@@ -238,19 +250,19 @@ class DownloadWorker(
             Result.success()
         } catch (ce: CancellationException) {
             encryptTempFile.delete()
-            handleStopped(store, startGen, songId, title, artist, coverUrl, rawPartFile, lastKnownTotalBytes)
+            handleStopped(store, userId, startGen, songId, title, artist, coverUrl, rawPartFile, lastKnownTotalBytes)
             throw ce
         } catch (_: IOException) {
             encryptTempFile.delete()
             if (isStopped) {
-                return handleStopped(store, startGen, songId, title, artist, coverUrl, rawPartFile, lastKnownTotalBytes)
+                return handleStopped(store, userId, startGen, songId, title, artist, coverUrl, rawPartFile, lastKnownTotalBytes)
             }
             cancelNotification(songId)
             Result.retry()
         } catch (_: Exception) {
             encryptTempFile.delete()
             rawPartFile.delete()
-            store.removePausedTask(songId)
+            store.removePausedTask(songId, userId)
             val localizedCtx = AppLocaleManager.wrapContext(applicationContext)
             showFinalNotification(
                 songId,
@@ -264,6 +276,7 @@ class DownloadWorker(
 
     private fun handleStopped(
         store: LocalDownloadStore,
+        userId: String,
         startGen: Long,
         songId: String,
         title: String,
@@ -273,7 +286,7 @@ class DownloadWorker(
         totalBytes: Long
     ): Result {
         cancelNotification(songId)
-        if (store.isDeleted(songId) || store.currentGeneration() != startGen) {
+        if (store.isDeleted(songId, userId) || store.currentGeneration(userId) != startGen) {
             rawPartFile.delete()
             return Result.failure()
         }
@@ -287,7 +300,8 @@ class DownloadWorker(
                 rawPartPath = rawPartFile.absolutePath,
                 downloadedBytes = persistedBytes,
                 totalBytes = totalBytes.coerceAtLeast(persistedBytes)
-            )
+            ),
+            userId = userId
         )
         return Result.retry()
     }

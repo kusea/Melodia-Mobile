@@ -91,56 +91,209 @@ data class DownloadedSongRecord(
     )
 }
 
-class LocalDownloadStore(private val baseDir: File) {
+class LocalDownloadStore(
+    private val baseDir: File,
+    userScoped: Boolean = false,
+    initialUserId: String? = null
+) {
 
     companion object {
+        private const val UNSCOPED_KEY = "__unscoped__"
+        private val SANITIZE_REGEX = Regex("[^a-zA-Z0-9._-]")
         private val instances = mutableMapOf<String, LocalDownloadStore>()
 
-        fun getInstance(baseDir: File): LocalDownloadStore {
+        fun getInstance(
+            baseDir: File,
+            userScoped: Boolean = false,
+            initialUserId: String? = null
+        ): LocalDownloadStore {
             val key = runCatching { baseDir.canonicalPath }.getOrDefault(baseDir.absolutePath)
             return synchronized(instances) {
-                instances.getOrPut(key) { LocalDownloadStore(baseDir) }
+                val existing = instances[key]
+                if (existing != null) {
+                    if (userScoped && !existing.isUserScoped) {
+                        existing.enableUserScoping(initialUserId)
+                    } else if (userScoped && existing.currentActiveUserId() == null && !initialUserId.isNullOrBlank()) {
+                        existing.setActiveUser(initialUserId)
+                    }
+                    existing
+                } else {
+                    LocalDownloadStore(baseDir, userScoped, initialUserId).also { instances[key] = it }
+                }
             }
         }
+
+        private fun sanitizeUserId(userId: String): String =
+            userId.trim().replace(SANITIZE_REGEX, "_").ifBlank { "_" }
     }
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
-    private val indexFile: File
-        get() = File(baseDir, "downloads_index.json")
-    private val pausedFile: File
-        get() = File(baseDir, "downloads_paused.json")
-
     private val lock = Any()
+
+    @Volatile
+    private var isUserScoped: Boolean = userScoped
+
+    @Volatile
+    private var activeUserId: String? = initialUserId?.takeIf { it.isNotBlank() }
+
     private val _recordsFlow = MutableStateFlow<List<DownloadedSongRecord>>(emptyList())
     val recordsFlow: StateFlow<List<DownloadedSongRecord>> = _recordsFlow.asStateFlow()
 
     private val _pausedRecordsFlow = MutableStateFlow<List<PausedDownloadRecord>>(emptyList())
     val pausedRecordsFlow: StateFlow<List<PausedDownloadRecord>> = _pausedRecordsFlow.asStateFlow()
 
-    private val deletedSongIds = mutableSetOf<String>()
-    private var clearGeneration: Long = 0L
+    private val deletedByUser = mutableMapOf<String, MutableSet<String>>()
+    private val generationByUser = mutableMapOf<String, Long>()
+    private var activeScopeLoaded: Boolean = false
 
     init {
         baseDir.mkdirs()
-        _recordsFlow.value = readJsonList(indexFile)
-        _pausedRecordsFlow.value = readJsonList(pausedFile)
+        synchronized(lock) {
+            reloadActiveScopeLocked()
+        }
     }
 
-    fun downloadsDir(): File = File(baseDir, "files").apply { mkdirs() }
+    fun currentActiveUserId(): String? = activeUserId
 
-    fun rawPartFile(songId: String): File = File(downloadsDir(), "$songId.raw.part")
-
-    fun currentGeneration(): Long = synchronized(lock) { clearGeneration }
-
-    fun markDeleted(songId: String) {
-        synchronized(lock) { deletedSongIds.add(songId) }
+    private fun enableUserScoping(initialUserId: String?) {
+        synchronized(lock) {
+            if (isUserScoped) return
+            isUserScoped = true
+            activeUserId = initialUserId?.takeIf { it.isNotBlank() }
+            activeScopeLoaded = false
+            reloadActiveScopeLocked()
+        }
     }
 
-    fun clearDeletedMark(songId: String) {
-        synchronized(lock) { deletedSongIds.remove(songId) }
+    /**
+     * Switches the active user download scope. When [userId] is null (signed out or Guest),
+     * live download flows emit empty lists while leaving each account's persisted files intact.
+     */
+    fun setActiveUser(userId: String?) {
+        val normalized = userId?.takeIf { it.isNotBlank() }
+        synchronized(lock) {
+            if (!isUserScoped) return
+            if (activeScopeLoaded && activeUserId == normalized) {
+                return
+            }
+            activeUserId = normalized
+            reloadActiveScopeLocked()
+        }
     }
 
-    fun isDeleted(songId: String): Boolean = synchronized(lock) { songId in deletedSongIds }
+    private fun userKey(userId: String?): String {
+        if (!isUserScoped) return UNSCOPED_KEY
+        val clean = userId?.takeIf { it.isNotBlank() } ?: return ""
+        return sanitizeUserId(clean)
+    }
+
+    private fun scopeDirFor(userId: String?): File? {
+        if (!isUserScoped) return baseDir
+        val clean = userId?.takeIf { it.isNotBlank() } ?: return null
+        return File(File(baseDir, "users"), sanitizeUserId(clean)).apply { mkdirs() }
+    }
+
+    private fun indexFileIn(scopeDir: File): File = File(scopeDir, "downloads_index.json")
+
+    private fun pausedFileIn(scopeDir: File): File = File(scopeDir, "downloads_paused.json")
+
+    private fun downloadsDirIn(scopeDir: File): File = File(scopeDir, "files").apply { mkdirs() }
+
+    private fun reloadActiveScopeLocked() {
+        activeScopeLoaded = true
+        val scopeDir = scopeDirFor(activeUserId)
+        if (scopeDir == null) {
+            _recordsFlow.value = emptyList()
+            _pausedRecordsFlow.value = emptyList()
+            return
+        }
+        if (isUserScoped) {
+            migrateLegacyRootLocked(scopeDir)
+        }
+        _recordsFlow.value = readJsonList(indexFileIn(scopeDir))
+        _pausedRecordsFlow.value = readJsonList(pausedFileIn(scopeDir))
+    }
+
+    /**
+     * One-time migration of legacy unscoped files (`melodia_downloads/downloads_index.json` + `files/`)
+     * into the first signed-in user's scoped folder so existing offline downloads are preserved.
+     */
+    private fun migrateLegacyRootLocked(targetScopeDir: File) {
+        val legacyIndex = File(baseDir, "downloads_index.json")
+        val legacyPaused = File(baseDir, "downloads_paused.json")
+        val legacyFilesDir = File(baseDir, "files")
+        if (!legacyIndex.exists() && !legacyPaused.exists() && !legacyFilesDir.exists()) return
+
+        val targetIndex = indexFileIn(targetScopeDir)
+        if (!targetIndex.exists() && legacyIndex.exists()) {
+            val targetFilesDir = downloadsDirIn(targetScopeDir)
+            val legacyRecords = readJsonList<DownloadedSongRecord>(legacyIndex)
+            val migrated = legacyRecords.map { rec ->
+                val src = File(rec.encryptedFilePath).takeIf { it.exists() }
+                    ?: File(legacyFilesDir, "${rec.songId}.enc")
+                val dst = File(targetFilesDir, "${rec.songId}.enc")
+                if (src.exists() && src.canonicalPath != dst.canonicalPath) {
+                    if (!src.renameTo(dst)) {
+                        runCatching {
+                            src.copyTo(dst, overwrite = true)
+                            src.delete()
+                        }
+                    }
+                }
+                rec.copy(encryptedFilePath = dst.absolutePath)
+            }
+            writeAtomicJson(targetScopeDir, "downloads_index.json", "downloads_index.json.tmp", json.encodeToString(migrated))
+        }
+
+        runCatching { legacyIndex.delete() }
+        runCatching { File(baseDir, "downloads_index.json.tmp").delete() }
+        runCatching { legacyPaused.delete() }
+        runCatching { File(baseDir, "downloads_paused.json.tmp").delete() }
+        runCatching {
+            legacyFilesDir.listFiles()?.forEach { file ->
+                if (file.isFile) file.delete()
+            }
+            if (legacyFilesDir.exists() && legacyFilesDir.listFiles().isNullOrEmpty()) {
+                legacyFilesDir.delete()
+            }
+        }
+    }
+
+    fun downloadsDir(): File = downloadsDirForUser(activeUserId)
+        ?: File(baseDir, "files").apply { mkdirs() }
+
+    fun downloadsDirForUser(userId: String? = activeUserId): File? {
+        val scopeDir = scopeDirFor(userId) ?: return null
+        return downloadsDirIn(scopeDir)
+    }
+
+    fun rawPartFile(songId: String, userId: String? = activeUserId): File =
+        File(downloadsDirForUser(userId) ?: File(baseDir, "files").apply { mkdirs() }, "$songId.raw.part")
+
+    fun currentGeneration(userId: String? = activeUserId): Long = synchronized(lock) {
+        val key = userKey(userId)
+        generationByUser[key] ?: 0L
+    }
+
+    fun markDeleted(songId: String, userId: String? = activeUserId) {
+        synchronized(lock) {
+            val key = userKey(userId)
+            if (isUserScoped && key.isEmpty()) return
+            deletedByUser.getOrPut(key) { mutableSetOf() }.add(songId)
+        }
+    }
+
+    fun clearDeletedMark(songId: String, userId: String? = activeUserId) {
+        synchronized(lock) {
+            val key = userKey(userId)
+            deletedByUser[key]?.remove(songId)
+        }
+    }
+
+    fun isDeleted(songId: String, userId: String? = activeUserId): Boolean = synchronized(lock) {
+        val key = userKey(userId)
+        deletedByUser[key]?.contains(songId) == true
+    }
 
     fun getAllRecords(): List<DownloadedSongRecord> = _recordsFlow.value
 
@@ -156,8 +309,9 @@ class LocalDownloadStore(private val baseDir: File) {
 
     fun saveRecord(record: DownloadedSongRecord) {
         synchronized(lock) {
+            val scopeDir = scopeDirFor(activeUserId) ?: return
             val updated = _recordsFlow.value.filterNot { it.songId == record.songId } + record
-            writeAtomicJson(indexFile, "downloads_index.json.tmp", json.encodeToString(updated))
+            writeAtomicJson(scopeDir, "downloads_index.json", "downloads_index.json.tmp", json.encodeToString(updated))
             _recordsFlow.value = updated
         }
     }
@@ -166,48 +320,82 @@ class LocalDownloadStore(private val baseDir: File) {
      * Atomically verifies that [record] was neither deleted nor invalidated by a logout/clear
      * ([expectedGeneration]) before persisting it and clearing any matching paused task.
      */
-    fun saveRecordIfActive(record: DownloadedSongRecord, expectedGeneration: Long): Boolean {
+    fun saveRecordIfActive(
+        record: DownloadedSongRecord,
+        expectedGeneration: Long,
+        userId: String? = activeUserId
+    ): Boolean {
         synchronized(lock) {
-            if (record.songId in deletedSongIds || clearGeneration != expectedGeneration) {
+            val key = userKey(userId)
+            if (isUserScoped && key.isEmpty()) return false
+            val scopeDir = scopeDirFor(userId) ?: return false
+            val currentGen = generationByUser[key] ?: 0L
+            if (deletedByUser[key]?.contains(record.songId) == true || currentGen != expectedGeneration) {
                 return false
             }
-            val updatedRecords = _recordsFlow.value.filterNot { it.songId == record.songId } + record
-            writeAtomicJson(indexFile, "downloads_index.json.tmp", json.encodeToString(updatedRecords))
-            _recordsFlow.value = updatedRecords
 
-            val updatedPaused = _pausedRecordsFlow.value.filterNot { it.songId == record.songId }
-            if (updatedPaused.size != _pausedRecordsFlow.value.size) {
-                writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updatedPaused))
-                _pausedRecordsFlow.value = updatedPaused
+            val isActiveTarget = !isUserScoped || key == userKey(activeUserId)
+            val currentRecords = if (isActiveTarget) _recordsFlow.value else readJsonList(indexFileIn(scopeDir))
+            val updatedRecords = currentRecords.filterNot { it.songId == record.songId } + record
+            writeAtomicJson(scopeDir, "downloads_index.json", "downloads_index.json.tmp", json.encodeToString(updatedRecords))
+            if (isActiveTarget) {
+                _recordsFlow.value = updatedRecords
+            }
+
+            val currentPaused = if (isActiveTarget) _pausedRecordsFlow.value else readJsonList(pausedFileIn(scopeDir))
+            val updatedPaused = currentPaused.filterNot { it.songId == record.songId }
+            if (updatedPaused.size != currentPaused.size) {
+                writeAtomicJson(scopeDir, "downloads_paused.json", "downloads_paused.json.tmp", json.encodeToString(updatedPaused))
+                if (isActiveTarget) {
+                    _pausedRecordsFlow.value = updatedPaused
+                }
             }
             return true
         }
     }
 
-    fun savePausedTask(record: PausedDownloadRecord) {
+    fun savePausedTask(record: PausedDownloadRecord, userId: String? = activeUserId) {
         synchronized(lock) {
-            val updated = _pausedRecordsFlow.value.filterNot { it.songId == record.songId } + record
-            writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updated))
-            _pausedRecordsFlow.value = updated
+            val key = userKey(userId)
+            if (isUserScoped && key.isEmpty()) return
+            val scopeDir = scopeDirFor(userId) ?: return
+            val isActiveTarget = !isUserScoped || key == userKey(activeUserId)
+            val currentPaused = if (isActiveTarget) _pausedRecordsFlow.value else readJsonList(pausedFileIn(scopeDir))
+            val updated = currentPaused.filterNot { it.songId == record.songId } + record
+            writeAtomicJson(scopeDir, "downloads_paused.json", "downloads_paused.json.tmp", json.encodeToString(updated))
+            if (isActiveTarget) {
+                _pausedRecordsFlow.value = updated
+            }
         }
     }
 
     /**
      * Removes paused task metadata without deleting the `.raw.part` partial file.
      */
-    fun removePausedTask(songId: String) {
+    fun removePausedTask(songId: String, userId: String? = activeUserId) {
         synchronized(lock) {
-            val updated = _pausedRecordsFlow.value.filterNot { it.songId == songId }
-            if (updated.size != _pausedRecordsFlow.value.size) {
-                writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updated))
-                _pausedRecordsFlow.value = updated
+            val key = userKey(userId)
+            if (isUserScoped && key.isEmpty()) return
+            val scopeDir = scopeDirFor(userId) ?: return
+            val isActiveTarget = !isUserScoped || key == userKey(activeUserId)
+            val currentPaused = if (isActiveTarget) _pausedRecordsFlow.value else readJsonList(pausedFileIn(scopeDir))
+            val updated = currentPaused.filterNot { it.songId == songId }
+            if (updated.size != currentPaused.size) {
+                writeAtomicJson(scopeDir, "downloads_paused.json", "downloads_paused.json.tmp", json.encodeToString(updated))
+                if (isActiveTarget) {
+                    _pausedRecordsFlow.value = updated
+                }
             }
         }
     }
 
     fun deleteRecord(songId: String) {
         synchronized(lock) {
-            deletedSongIds.add(songId)
+            val key = userKey(activeUserId)
+            if (isUserScoped && key.isEmpty()) return
+            val scopeDir = scopeDirFor(activeUserId) ?: return
+            deletedByUser.getOrPut(key) { mutableSetOf() }.add(songId)
+
             val target = _recordsFlow.value.find { it.songId == songId }
             if (target != null) {
                 runCatching { File(target.encryptedFilePath).delete() }
@@ -216,32 +404,83 @@ class LocalDownloadStore(private val baseDir: File) {
             if (pausedTarget != null) {
                 runCatching { File(pausedTarget.rawPartPath).delete() }
             }
+            val dir = downloadsDirIn(scopeDir)
             runCatching {
-                File(downloadsDir(), "$songId.enc").delete()
-                File(downloadsDir(), "$songId.enc.tmp").delete()
-                File(downloadsDir(), "$songId.enc.part").delete()
-                rawPartFile(songId).delete()
+                File(dir, "$songId.enc").delete()
+                File(dir, "$songId.enc.tmp").delete()
+                File(dir, "$songId.enc.part").delete()
+                File(dir, "$songId.raw.part").delete()
             }
 
             val updatedRecords = _recordsFlow.value.filterNot { it.songId == songId }
-            writeAtomicJson(indexFile, "downloads_index.json.tmp", json.encodeToString(updatedRecords))
+            writeAtomicJson(scopeDir, "downloads_index.json", "downloads_index.json.tmp", json.encodeToString(updatedRecords))
             _recordsFlow.value = updatedRecords
 
             val updatedPaused = _pausedRecordsFlow.value.filterNot { it.songId == songId }
-            writeAtomicJson(pausedFile, "downloads_paused.json.tmp", json.encodeToString(updatedPaused))
+            writeAtomicJson(scopeDir, "downloads_paused.json", "downloads_paused.json.tmp", json.encodeToString(updatedPaused))
             _pausedRecordsFlow.value = updatedPaused
         }
     }
 
     /**
-     * Deletes all downloaded encrypted files, partial files, paused records, and indexes on logout.
+     * Deletes only transient in-progress/paused download artifacts (`.raw.part`, `.enc.tmp`,
+     * `.enc.part`, and `downloads_paused.json`) for [userId] on logout, bumping the user's
+     * generation counter while preserving completed `.enc` tracks and `downloads_index.json`.
+     */
+    fun clearTransientForUser(userId: String? = activeUserId) {
+        synchronized(lock) {
+            val key = userKey(userId)
+            if (isUserScoped && key.isEmpty()) return
+            val scopeDir = scopeDirFor(userId) ?: return
+            generationByUser[key] = (generationByUser[key] ?: 0L) + 1L
+            deletedByUser[key]?.clear()
+
+            val dir = downloadsDirIn(scopeDir)
+            runCatching {
+                dir.listFiles()?.forEach { file ->
+                    if (file.isFile && (
+                            file.name.endsWith(".raw.part") ||
+                                file.name.endsWith(".enc.tmp") ||
+                                file.name.endsWith(".enc.part")
+                            )
+                    ) {
+                        file.delete()
+                    }
+                }
+            }
+            val isActiveTarget = !isUserScoped || key == userKey(activeUserId)
+            if (isActiveTarget) {
+                runCatching {
+                    _pausedRecordsFlow.value.forEach { rec ->
+                        File(rec.rawPartPath).delete()
+                    }
+                }
+            }
+            runCatching {
+                val pausedFile = pausedFileIn(scopeDir)
+                if (pausedFile.exists()) pausedFile.delete()
+                File(scopeDir, "downloads_paused.json.tmp").delete()
+            }
+            if (isActiveTarget) {
+                _pausedRecordsFlow.value = emptyList()
+            }
+        }
+    }
+
+    /**
+     * Deletes all downloaded encrypted files, partial files, paused records, and indexes
+     * for the current scope.
      */
     fun clearAll() {
         synchronized(lock) {
-            clearGeneration++
-            deletedSongIds.clear()
+            val key = userKey(activeUserId)
+            if (isUserScoped && key.isEmpty()) return
+            val scopeDir = scopeDirFor(activeUserId) ?: return
+            generationByUser[key] = (generationByUser[key] ?: 0L) + 1L
+            deletedByUser[key]?.clear()
+
             runCatching {
-                downloadsDir().listFiles()?.forEach { file ->
+                downloadsDirIn(scopeDir).listFiles()?.forEach { file ->
                     if (file.isFile) {
                         file.delete()
                     }
@@ -256,10 +495,12 @@ class LocalDownloadStore(private val baseDir: File) {
                 }
             }
             runCatching {
-                if (indexFile.exists()) indexFile.delete()
-                File(baseDir, "downloads_index.json.tmp").delete()
-                if (pausedFile.exists()) pausedFile.delete()
-                File(baseDir, "downloads_paused.json.tmp").delete()
+                val idx = indexFileIn(scopeDir)
+                if (idx.exists()) idx.delete()
+                File(scopeDir, "downloads_index.json.tmp").delete()
+                val paused = pausedFileIn(scopeDir)
+                if (paused.exists()) paused.delete()
+                File(scopeDir, "downloads_paused.json.tmp").delete()
             }
             _recordsFlow.value = emptyList()
             _pausedRecordsFlow.value = emptyList()
@@ -275,9 +516,10 @@ class LocalDownloadStore(private val baseDir: File) {
         }.getOrDefault(emptyList())
     }
 
-    private fun writeAtomicJson(targetFile: File, tempName: String, encoded: String) {
-        baseDir.mkdirs()
-        val tempFile = File(baseDir, tempName)
+    private fun writeAtomicJson(scopeDir: File, fileName: String, tempName: String, encoded: String) {
+        scopeDir.mkdirs()
+        val targetFile = File(scopeDir, fileName)
+        val tempFile = File(scopeDir, tempName)
         tempFile.writeText(encoded)
         if (targetFile.exists()) {
             targetFile.delete()

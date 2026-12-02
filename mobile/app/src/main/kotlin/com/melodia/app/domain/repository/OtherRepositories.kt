@@ -43,6 +43,7 @@ interface DownloadRepository {
     suspend fun pauseDownload(songId: String)
     suspend fun resumeDownload(songId: String): DownloadEnqueueOutcome?
     suspend fun deleteDownload(songId: String)
+    suspend fun clearTransientDownloadsOnLogout() {}
     suspend fun clearAllDownloads() {}
     fun getStorageInfo(): Flow<StorageInfo>
 }

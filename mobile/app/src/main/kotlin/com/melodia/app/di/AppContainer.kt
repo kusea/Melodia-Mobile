@@ -23,6 +23,7 @@ import com.melodia.app.domain.repository.PlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
@@ -43,7 +44,14 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     override val tokenStore: TokenStore by lazy { TokenStore(context) }
     override val settingsDataStore: SettingsDataStore by lazy { SettingsDataStore(context) }
     override val localDownloadStore: LocalDownloadStore by lazy {
-        LocalDownloadStore.getInstance(File(context.filesDir, "melodia_downloads"))
+        val initialUid = runCatching {
+            FirebaseProvider.auth.currentUser?.takeIf { !it.isAnonymous }?.uid
+        }.getOrNull() ?: tokenStore.userId?.takeIf { it.isNotBlank() }
+        LocalDownloadStore.getInstance(
+            baseDir = File(context.filesDir, "melodia_downloads"),
+            userScoped = true,
+            initialUserId = initialUid
+        )
     }
     override val networkMonitor: NetworkMonitor by lazy {
         NetworkMonitor(context)
@@ -70,7 +78,7 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             tokenStore = tokenStore,
             authGateway = FirebaseAuthGateway(FirebaseProvider.auth, FirebaseProvider.firestore),
             onLogoutCleanup = {
-                downloadRepository.clearAllDownloads()
+                downloadRepository.clearTransientDownloadsOnLogout()
                 playerRepository.clearQueue()
             }
         )
@@ -94,6 +102,20 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
         launch {
             settingsDataStore.isOfflineModeOnly.collect { enabled ->
                 offlineModeOnlySnapshot = enabled
+            }
+        }
+        launch {
+            combine(
+                authRepository.getCurrentUser(),
+                authRepository.isSessionRestoring
+            ) { user, restoring ->
+                user to restoring
+            }.collect { (user, restoring) ->
+                if (user != null) {
+                    localDownloadStore.setActiveUser(if (user.isGuest) null else user.id)
+                } else if (!restoring) {
+                    localDownloadStore.setActiveUser(null)
+                }
             }
         }
     }

@@ -397,4 +397,195 @@ class DownloadPolicyTest {
         assertEquals(1, store.getAllRecords().size)
         assertTrue(store.getPausedTasks().isEmpty())
     }
+
+    @Test
+    fun userScoped_isolatesDownloadsPerUser_andRestoresWhenSigningBackIn() = runTest {
+        val dir = tempFolder.newFolder("melodia_user_scoped")
+        val store = LocalDownloadStore(dir, userScoped = true, initialUserId = "user_a")
+
+        val userADir = store.downloadsDirForUser("user_a")!!
+        val encA = File(userADir, "s_a1.enc").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+        store.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_a1",
+                title = "User A Track",
+                artist = "Artist A",
+                artistId = "a1",
+                album = "Album A",
+                albumId = "al1",
+                durationSec = 180,
+                audioUrl = "https://example.com/a1.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = encA.absolutePath,
+                sizeBytes = 4L,
+                downloadedAtEpochMs = 1700000000000L
+            )
+        )
+        assertEquals(listOf("s_a1"), store.getAllRecords().map { it.songId })
+
+        // Sign out: hidden from live state/flows, files stay on disk for user_a
+        store.setActiveUser(null)
+        assertTrue(store.getAllRecords().isEmpty())
+        assertTrue(store.recordsFlow.first().isEmpty())
+        assertNull(store.getLocalFilePath("s_a1"))
+        assertTrue(encA.exists())
+
+        // Sign in as User B: cannot see User A's song
+        store.setActiveUser("user_b")
+        assertTrue(store.getAllRecords().isEmpty())
+        assertNull(store.getLocalFilePath("s_a1"))
+
+        val userBDir = store.downloadsDirForUser("user_b")!!
+        val encB = File(userBDir, "s_b1.enc").apply { writeBytes(byteArrayOf(5, 6)) }
+        store.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_b1",
+                title = "User B Track",
+                artist = "Artist B",
+                artistId = "b1",
+                album = "Album B",
+                albumId = "bl1",
+                durationSec = 200,
+                audioUrl = "https://example.com/b1.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = encB.absolutePath,
+                sizeBytes = 2L,
+                downloadedAtEpochMs = 1700000000001L
+            )
+        )
+        assertEquals(listOf("s_b1"), store.getAllRecords().map { it.songId })
+
+        // Re-login as User A: User A's offline track is restored
+        store.setActiveUser("user_a")
+        assertEquals(listOf("s_a1"), store.getAllRecords().map { it.songId })
+        assertEquals(encA.absolutePath, store.getLocalFilePath("s_a1"))
+        assertNull(store.getLocalFilePath("s_b1"))
+    }
+
+    @Test
+    fun clearTransientForUser_deletesPartAndPaused_keepsCompletedEncAndIndex_andBlocksStaleWorker() = runTest {
+        val dir = tempFolder.newFolder("melodia_logout_transient")
+        val store = LocalDownloadStore(dir, userScoped = true, initialUserId = "user_a")
+        val userADir = store.downloadsDirForUser("user_a")!!
+        val scopeDir = File(File(dir, "users"), "user_a")
+
+        val completedEnc = File(userADir, "s_done.enc").apply { writeBytes(byteArrayOf(9, 9, 9)) }
+        val wipPart = store.rawPartFile("s_wip", "user_a").apply { writeBytes(byteArrayOf(1, 2)) }
+        val encTmp = File(userADir, "s_wip.enc.tmp").apply { writeBytes(byteArrayOf(3, 4)) }
+
+        store.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_done",
+                title = "Completed Track",
+                artist = "Artist",
+                artistId = "a1",
+                album = "Album",
+                albumId = "al1",
+                durationSec = 210,
+                audioUrl = "https://example.com/done.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = completedEnc.absolutePath,
+                sizeBytes = 3L,
+                downloadedAtEpochMs = 1700000000000L
+            )
+        )
+        store.savePausedTask(
+            PausedDownloadRecord(
+                songId = "s_wip",
+                title = "WIP Track",
+                artist = "Artist",
+                rawPartPath = wipPart.absolutePath,
+                downloadedBytes = 2L,
+                totalBytes = 100L
+            ),
+            userId = "user_a"
+        )
+        val genBeforeLogout = store.currentGeneration("user_a")
+
+        // Simulate logout cleanup + hide active scope
+        store.clearTransientForUser("user_a")
+        store.setActiveUser(null)
+
+        assertFalse(wipPart.exists())
+        assertFalse(encTmp.exists())
+        assertFalse(File(scopeDir, "downloads_paused.json").exists())
+        assertTrue(completedEnc.exists())
+        assertTrue(File(scopeDir, "downloads_index.json").exists())
+
+        // Stale worker finishing after logout must be rejected
+        val staleRecord = DownloadedSongRecord(
+            songId = "s_wip",
+            title = "WIP Track",
+            artist = "Artist",
+            artistId = "a1",
+            album = "Album",
+            albumId = "al1",
+            durationSec = 180,
+            audioUrl = "https://example.com/wip.mp3",
+            coverUrl = "",
+            isLossless = false,
+            bitrateKbps = 320,
+            lyrics = null,
+            playCount = 0L,
+            encryptedFilePath = File(userADir, "s_wip.enc").absolutePath,
+            sizeBytes = 2L,
+            downloadedAtEpochMs = 1700000000005L
+        )
+        assertFalse(store.saveRecordIfActive(staleRecord, genBeforeLogout, userId = "user_a"))
+
+        // Re-login as user_a: completed track is still there, paused tasks are gone
+        store.setActiveUser("user_a")
+        assertEquals(listOf("s_done"), store.getAllRecords().map { it.songId })
+        assertEquals(completedEnc.absolutePath, store.getLocalFilePath("s_done"))
+        assertTrue(store.getPausedTasks().isEmpty())
+    }
+
+    @Test
+    fun userScoped_migratesLegacyRootDownloadsOnceToFirstSignedInUser() = runTest {
+        val dir = tempFolder.newFolder("melodia_legacy_migrate")
+        val legacyStore = LocalDownloadStore(dir, userScoped = false)
+        val legacyEnc = File(legacyStore.downloadsDir(), "s_leg.enc").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+        legacyStore.saveRecord(
+            DownloadedSongRecord(
+                songId = "s_leg",
+                title = "Legacy Track",
+                artist = "Artist",
+                artistId = "a1",
+                album = "Album",
+                albumId = "al1",
+                durationSec = 190,
+                audioUrl = "https://example.com/leg.mp3",
+                coverUrl = "",
+                isLossless = false,
+                bitrateKbps = 320,
+                lyrics = null,
+                playCount = 0L,
+                encryptedFilePath = legacyEnc.absolutePath,
+                sizeBytes = 3L,
+                downloadedAtEpochMs = 1700000000000L
+            )
+        )
+
+        val scopedStore = LocalDownloadStore(dir, userScoped = true, initialUserId = "user_a")
+        val migratedPath = scopedStore.getLocalFilePath("s_leg")
+        assertTrue(migratedPath != null && migratedPath.contains("user_a"))
+        assertTrue(File(migratedPath!!).exists())
+        assertFalse(File(dir, "downloads_index.json").exists())
+
+        // Second user does NOT inherit migrated legacy files
+        scopedStore.setActiveUser("user_b")
+        assertTrue(scopedStore.getAllRecords().isEmpty())
+    }
 }
