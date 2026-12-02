@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,7 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.melodia.app.R
@@ -93,6 +99,7 @@ fun AuthScreen(
 
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
     val selectedGenres = remember { mutableStateListOf<String>() }
@@ -219,19 +226,16 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    OutlinedTextField(
+                    PasswordOutlinedField(
                         value = password,
                         onValueChange = {
                             password = it
                             localError = null
                             onClearError()
                         },
-                        label = { Text(stringResource(R.string.password)) },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        label = stringResource(R.string.password),
+                        visible = passwordVisible,
+                        onToggleVisibility = { passwordVisible = !passwordVisible }
                     )
 
                     if (!displayedError.isNullOrBlank()) {
@@ -300,6 +304,7 @@ fun AuthScreen(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
                                 localError = null
+                                passwordVisible = false
                                 onClearError()
                                 mode = AuthMode.SIGN_UP
                             }
@@ -354,19 +359,16 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    OutlinedTextField(
+                    PasswordOutlinedField(
                         value = password,
                         onValueChange = {
                             password = it
                             localError = null
                             onClearError()
                         },
-                        label = { Text(stringResource(R.string.auth_password_min8_label)) },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        label = stringResource(R.string.auth_password_min8_label),
+                        visible = passwordVisible,
+                        onToggleVisibility = { passwordVisible = !passwordVisible }
                     )
 
                     val strengthScore = listOf(
@@ -434,6 +436,7 @@ fun AuthScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     TextButton(onClick = {
                         localError = null
+                        passwordVisible = false
                         onClearError()
                         mode = AuthMode.SIGN_IN
                     }) {
@@ -556,4 +559,35 @@ fun AuthScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PasswordOutlinedField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    visible: Boolean,
+    onToggleVisibility: () -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+        trailingIcon = {
+            IconButton(onClick = onToggleVisibility) {
+                Icon(
+                    imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = stringResource(
+                        if (visible) R.string.auth_hide_password_cd else R.string.auth_show_password_cd
+                    )
+                )
+            }
+        },
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    )
 }

@@ -575,4 +575,6 @@
     <string name="msg_export_mp3_storage_perm">Storage permission is required to save MP3 files on Android 9 and below</string>
     <string name="home_artist_studio_subtitle">Manage your songs, albums &amp; artist profile</string>
     <string name="open_action">Open</string>
+    <string name="auth_show_password_cd">Show password</string>
+    <string name="auth_hide_password_cd">Hide password</string>
 </resources>
