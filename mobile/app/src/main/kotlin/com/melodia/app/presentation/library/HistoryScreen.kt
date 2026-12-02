@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.melodia.app.R
 import com.melodia.app.domain.model.HistoryEntry
 import com.melodia.app.domain.model.Song
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.NeonViolet
 
@@ -81,6 +82,7 @@ fun HistoryScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
+                LanguageTogglePill()
                 if (dayGroups.isNotEmpty()) {
                     IconButton(onClick = { showClearDialog = true }) {
                         Icon(

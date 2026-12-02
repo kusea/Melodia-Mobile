@@ -69,6 +69,7 @@ import coil.compose.AsyncImage
 import com.melodia.app.R
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.RepeatMode
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
@@ -571,12 +572,18 @@ fun NowPlayingScreen(
                     modifier = Modifier.weight(1f)
                 )
 
-                IconButton(onClick = onOpenQueue) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = stringResource(R.string.queue),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    LanguageTogglePill()
+                    IconButton(onClick = onOpenQueue) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = stringResource(R.string.queue),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 

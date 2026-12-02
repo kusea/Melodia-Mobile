@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.melodia.app.R
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
@@ -165,8 +166,10 @@ fun OnboardingScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                LanguageTogglePill()
                 TextButton(
                     onClick = onComplete,
                     modifier = Modifier.heightIn(min = 48.dp)

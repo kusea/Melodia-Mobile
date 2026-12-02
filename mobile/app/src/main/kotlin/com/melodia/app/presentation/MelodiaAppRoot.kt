@@ -77,6 +77,7 @@ import com.melodia.app.presentation.artist.ArtistDetailScreen
 import com.melodia.app.presentation.auth.AuthScreen
 import com.melodia.app.presentation.auth.OnboardingScreen
 import com.melodia.app.presentation.auth.SplashScreen
+import com.melodia.app.presentation.common.ErrorMessageLocalizer
 import com.melodia.app.presentation.common.MiniPlayer
 import com.melodia.app.presentation.common.SongActionSheet
 import com.melodia.app.presentation.common.SongCreditsSheet
@@ -149,13 +150,21 @@ fun MelodiaAppRoot(container: AppContainer) {
     val guestPreviewReached by container.playerRepository.guestPreviewReached.collectAsState()
     val playbackError by container.playerRepository.playbackError.collectAsState()
 
+    val context = LocalContext.current
+    val isOnline by container.networkMonitor.isOnline.collectAsState()
+
     LaunchedEffect(playbackError) {
         val errorMsg = playbackError ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(errorMsg)
+        snackbarHostState.showSnackbar(
+            ErrorMessageLocalizer.localize(
+                context,
+                errorMsg,
+                R.string.player_err_generic,
+                isOnline = isOnline
+            )
+        )
         container.playerRepository.dismissPlaybackError()
     }
-
-    val context = LocalContext.current
     var askedNotificationPermission by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -204,7 +213,6 @@ fun MelodiaAppRoot(container: AppContainer) {
     val isWifiOnly by container.settingsDataStore.isWifiOnly.collectAsState(initial = true)
     val isOfflineModeOnly by container.settingsDataStore.isOfflineModeOnly.collectAsState(initial = false)
     val isTextScalingEnabled by container.settingsDataStore.isTextScalingEnabled.collectAsState(initial = false)
-    val isOnline by container.networkMonitor.isOnline.collectAsState()
     val catalogSyncStatus by container.catalogRepository.getCatalogSyncStatus().collectAsState(
         initial = CatalogSyncStatus()
     )
@@ -233,6 +241,17 @@ fun MelodiaAppRoot(container: AppContainer) {
         }
     }
 
+    val showErrorSnackbar: suspend (Throwable?, Int) -> Unit = { err, fallbackRes ->
+        snackbarHostState.showSnackbar(
+            ErrorMessageLocalizer.localize(
+                context,
+                err?.message,
+                fallbackRes,
+                isOnline = isOnline
+            )
+        )
+    }
+
     val addSongToPlaylistWithFeedback: (String, String, String) -> Unit = { playlistId, playlistName, songId ->
         scope.launch {
             runCatching { container.playlistRepository.addSongToPlaylist(playlistId, songId) }
@@ -250,9 +269,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                             snackbarHostState.showSnackbar(context.getString(R.string.msg_playlist_missing))
                     }
                 }
-                .onFailure {
-                    snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_could_not_add_song))
-                }
+                .onFailure { showErrorSnackbar(it, R.string.msg_could_not_add_song) }
         }
     }
 
@@ -530,7 +547,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     }.onSuccess {
                                         snackbarHostState.showSnackbar(context.getString(R.string.msg_created_playlist, name))
                                     }.onFailure {
-                                        snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_could_not_create_playlist))
+                                        showErrorSnackbar(it, R.string.msg_could_not_create_playlist)
                                     }
                                 }
                             }
@@ -539,21 +556,21 @@ fun MelodiaAppRoot(container: AppContainer) {
                             scope.launch {
                                 container.playlistRepository.renamePlaylist(id, newName)
                                     .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_renamed_playlist)) }
-                                    .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_rename_failed)) }
+                                    .onFailure { showErrorSnackbar(it, R.string.msg_rename_failed) }
                             }
                         },
                         onUpdatePlaylist = { id, name, desc, isPublic ->
                             scope.launch {
                                 container.playlistRepository.updatePlaylist(id, name, desc, isPublic)
                                     .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_updated_playlist)) }
-                                    .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_update_failed)) }
+                                    .onFailure { showErrorSnackbar(it, R.string.msg_update_failed) }
                             }
                         },
                         onDeletePlaylist = { id ->
                             scope.launch {
                                 container.playlistRepository.deletePlaylist(id)
                                     .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_deleted_playlist)) }
-                                    .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_delete_failed)) }
+                                    .onFailure { showErrorSnackbar(it, R.string.msg_delete_failed) }
                             }
                         }
                     )
@@ -626,9 +643,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                         }
                                     }
                                     .onFailure { err ->
-                                        snackbarHostState.showSnackbar(
-                                            err.message ?: context.getString(R.string.msg_download_failed)
-                                        )
+                                        showErrorSnackbar(err, R.string.msg_download_failed)
                                     }
                             }
                         },
@@ -697,7 +712,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 scope.launch {
                                     container.playlistRepository.updatePlaylist(userOwned.id, name, desc, isPublic)
                                         .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_updated_playlist)) }
-                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_update_failed)) }
+                                        .onFailure { showErrorSnackbar(it, R.string.msg_update_failed) }
                                 }
                             }
                         } else null,
@@ -707,7 +722,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 scope.launch {
                                     runCatching { container.playlistRepository.deletePlaylist(userOwned.id) }
                                         .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_deleted_playlist)) }
-                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_could_not_delete_playlist)) }
+                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_delete_playlist) }
                                 }
                             }
                         } else null,
@@ -716,7 +731,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 scope.launch {
                                     runCatching { container.playlistRepository.removeSongFromPlaylist(userOwned.id, song.id) }
                                         .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_removed_song_named, song.title)) }
-                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_could_not_remove_song)) }
+                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_remove_song) }
                                 }
                             }
                         } else null,
@@ -734,7 +749,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                                 }
                                             )
                                         }
-                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_could_not_remove_song)) }
+                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_remove_song) }
                                 }
                             }
                         } else null,
@@ -742,7 +757,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                             { fromIndex, toIndex ->
                                 scope.launch {
                                     container.playlistRepository.reorderPlaylistSongs(userOwned.id, fromIndex, toIndex)
-                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_could_not_reorder_songs)) }
+                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_reorder_songs) }
                                 }
                             }
                         } else null,
@@ -803,7 +818,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_follow))
                                 } else {
                                     runCatching { container.catalogRepository.toggleFollowArtist(artistId) }
-                                        .onFailure { snackbarHostState.showSnackbar(it.message ?: context.getString(R.string.msg_follow_failed)) }
+                                        .onFailure { showErrorSnackbar(it, R.string.msg_follow_failed) }
                                 }
                             }
                         }
@@ -852,11 +867,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onClearHistory = {
                             scope.launch {
                                 runCatching { container.catalogRepository.clearListeningHistory() }
-                                    .onFailure { err ->
-                                        snackbarHostState.showSnackbar(
-                                            err.message ?: context.getString(R.string.msg_history_clear_failed)
-                                        )
-                                    }
+                                    .onFailure { err -> showErrorSnackbar(err, R.string.msg_history_clear_failed) }
                             }
                         }
                     )
@@ -902,11 +913,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                             context.getString(R.string.msg_artist_request_submitted, stageName)
                                         )
                                     }
-                                    .onFailure { err ->
-                                        snackbarHostState.showSnackbar(
-                                            err.message ?: context.getString(R.string.msg_artist_request_failed)
-                                        )
-                                    }
+                                    .onFailure { err -> showErrorSnackbar(err, R.string.msg_artist_request_failed) }
                             }
                         },
                         onBack = { backStack.pop() },
@@ -1013,11 +1020,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                 snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_favorites))
                             } else {
                                 runCatching { container.catalogRepository.toggleFavorite(id) }
-                                    .onFailure {
-                                        snackbarHostState.showSnackbar(
-                                            it.message ?: context.getString(R.string.msg_favorite_failed)
-                                        )
-                                    }
+                                    .onFailure { showErrorSnackbar(it, R.string.msg_favorite_failed) }
                             }
                         }
                     },
@@ -1060,11 +1063,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                         snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_favorites))
                     } else {
                         runCatching { container.catalogRepository.toggleFavorite(id) }
-                            .onFailure {
-                                snackbarHostState.showSnackbar(
-                                    it.message ?: context.getString(R.string.msg_favorite_failed)
-                                )
-                            }
+                            .onFailure { showErrorSnackbar(it, R.string.msg_favorite_failed) }
                     }
                 }
             },
@@ -1114,11 +1113,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                         )
                                 }
                             }
-                            .onFailure {
-                                snackbarHostState.showSnackbar(
-                                    it.message ?: context.getString(R.string.msg_download_failed)
-                                )
-                            }
+                            .onFailure { showErrorSnackbar(it, R.string.msg_download_failed) }
                     }
                 }
             },
@@ -1251,11 +1246,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     snackbarHostState.showSnackbar(
                                         context.getString(R.string.dialog_created_and_added, created.name)
                                     )
-                                }.onFailure {
-                                    snackbarHostState.showSnackbar(
-                                        it.message ?: context.getString(R.string.msg_could_not_create_playlist)
-                                    )
-                                }
+                                }.onFailure { showErrorSnackbar(it, R.string.msg_could_not_create_playlist) }
                             }
                         },
                         enabled = isValidNewName,
@@ -1293,11 +1284,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                                         else -> Unit
                                     }
                                 }
-                                .onFailure {
-                                    snackbarHostState.showSnackbar(
-                                        it.message ?: context.getString(R.string.msg_could_not_add_song)
-                                    )
-                                }
+                                .onFailure { showErrorSnackbar(it, R.string.msg_could_not_add_song) }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonViolet)

@@ -68,6 +68,8 @@ import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.model.User
 import com.melodia.app.domain.repository.CatalogRepository
+import com.melodia.app.presentation.common.ErrorMessageLocalizer
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
@@ -162,8 +164,10 @@ fun ArtistStudioScreen(
                 Text(
                     text = stringResource(R.string.artist_studio_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+                LanguageTogglePill()
             }
 
             if (lockedArtistId.isBlank()) {
@@ -218,7 +222,7 @@ fun ArtistStudioScreen(
 
             statusMessage?.let { msg ->
                 Text(
-                    text = msg,
+                    text = ErrorMessageLocalizer.localize(context, msg, R.string.artist_studio_ok),
                     color = CyanAccent,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -601,8 +605,10 @@ private fun ArtistStudioAccessDenied(
                 Text(
                     text = stringResource(R.string.artist_studio_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+                LanguageTogglePill()
             }
             Card(
                 shape = RoundedCornerShape(16.dp),

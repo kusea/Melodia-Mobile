@@ -524,4 +524,47 @@
     <string name="msg_downloading_mobile_single">Đang tải \"%1$s\" qua dữ liệu di động</string>
     <string name="msg_downloading_mobile_plural">Đang tải %1$d bài qua dữ liệu di động</string>
     <string name="dialog_track_fallback">bài hát</string>
+
+    <!-- Language Switcher -->
+    <string name="language_section">Ngôn ngữ</string>
+    <string name="language_english">English</string>
+    <string name="language_vietnamese">Tiếng Việt</string>
+    <string name="language_code_en">EN</string>
+    <string name="language_code_vi">VI</string>
+    <string name="switch_language_cd">Chuyển đổi ngôn ngữ (Tiếng Việt / English)</string>
+
+    <!-- Network & Localized Errors -->
+    <string name="player_err_no_internet">Không có kết nối mạng. Không thể phát nhạc trực tuyến — vui lòng bật mạng hoặc nghe nhạc đã tải.</string>
+    <string name="player_err_source_unavailable">Không thể phát bài hát này. Nguồn âm thanh hiện không khả dụng.</string>
+    <string name="player_err_generic">Không thể phát nhạc. Vui lòng thử lại sau.</string>
+    <string name="err_no_internet_sync">Không có kết nối mạng — không thể đồng bộ danh mục mới.</string>
+    <string name="err_no_internet_action">Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc dữ liệu di động.</string>
+    <string name="err_timeout">Kết nối quá thời gian chờ. Vui lòng thử lại.</string>
+    <string name="err_permission_denied">Bạn không có quyền thực hiện thao tác này.</string>
+    <string name="err_auth_invalid_credentials">Email hoặc mật khẩu không chính xác.</string>
+    <string name="err_auth_email_in_use">Địa chỉ email này đã được đăng ký.</string>
+    <string name="err_auth_weak_password">Mật khẩu quá yếu. Vui lòng chọn ít nhất 8 ký tự.</string>
+    <string name="err_auth_invalid_email">Vui lòng nhập địa chỉ email hợp lệ.</string>
+    <string name="err_auth_too_many_requests">Thử quá nhiều lần. Vui lòng đợi một lát rồi thử lại.</string>
+    <string name="err_auth_account_disabled">Tài khoản này đã bị tạm khóa hoặc vô hiệu hóa.</string>
+    <string name="err_auth_signin_required">Vui lòng đăng nhập để thực hiện thao tác này.</string>
+    <string name="err_studio_title_required">Vui lòng nhập tên tiêu đề.</string>
+    <string name="err_studio_title_too_long">Tiêu đề không được vượt quá 200 ký tự.</string>
+    <string name="err_studio_artist_required">Vui lòng nhập tên nghệ sĩ.</string>
+    <string name="err_studio_artist_too_long">Tên nghệ sĩ không được vượt quá 200 ký tự.</string>
+    <string name="err_studio_album_too_long">Tên album không được vượt quá 200 ký tự.</string>
+    <string name="err_studio_album_id_too_long">Mã album không được vượt quá 100 ký tự.</string>
+    <string name="err_studio_duration_invalid">Thời lượng phải từ 1 đến 86.400 giây.</string>
+    <string name="err_studio_audio_url_required">Vui lòng nhập đường dẫn âm thanh.</string>
+    <string name="err_studio_audio_url_invalid">URL âm thanh phải bắt đầu bằng http:// hoặc https://.</string>
+    <string name="err_studio_cover_url_invalid">URL ảnh bìa phải bắt đầu bằng http:// hoặc https://.</string>
+    <string name="err_studio_lyrics_too_long">Lời bài hát không được vượt quá 20.000 ký tự.</string>
+    <string name="err_studio_genres_too_many">Chỉ được chọn tối đa 20 thể loại.</string>
+    <string name="err_studio_year_invalid">Năm phát hành phải nằm trong khoảng 1900–2100.</string>
+    <string name="err_studio_label_required">Vui lòng nhập tên hãng thu âm.</string>
+    <string name="err_studio_label_too_long">Tên hãng thu âm không được vượt quá 200 ký tự.</string>
+    <string name="err_studio_bio_too_long">Tiểu sử không được vượt quá 5.000 ký tự.</string>
+    <string name="err_studio_image_url_invalid">URL ảnh phải bắt đầu bằng http:// hoặc https://.</string>
+    <string name="err_studio_date_invalid">Ngày phát hành không hợp lệ. Dùng định dạng YYYY-MM-DD hoặc YYYY-MM-DD HH:mm.</string>
+    <string name="err_studio_album_delete_blocked">Không thể xóa album khi vẫn còn bài hát thuộc album này.</string>
 </resources>

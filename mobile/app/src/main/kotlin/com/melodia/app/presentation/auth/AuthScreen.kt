@@ -57,6 +57,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.melodia.app.R
+import com.melodia.app.presentation.common.ErrorMessageLocalizer
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
@@ -95,7 +97,9 @@ fun AuthScreen(
     var localError by remember { mutableStateOf<String?>(null) }
     val selectedGenres = remember { mutableStateListOf<String>() }
 
-    val displayedError = localError ?: errorMessage
+    val displayedError = localError ?: errorMessage?.let {
+        ErrorMessageLocalizer.localize(context, it, R.string.msg_login_failed, isOnline = isOnline)
+    }
 
     val allGenres = remember(availableGenreNames) {
         availableGenreNames
@@ -117,7 +121,14 @@ fun AuthScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                LanguageTogglePill()
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Lossless Title Tag
             Text(

@@ -64,6 +64,7 @@ import com.melodia.app.domain.model.DownloadStatus
 import com.melodia.app.domain.model.DownloadTask
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.StorageInfo
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
@@ -110,7 +111,8 @@ fun DownloadsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         TextButton(
                             onClick = onBackToAuth,
@@ -128,6 +130,7 @@ fun DownloadsScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                        LanguageTogglePill()
                     }
                 }
             }
@@ -139,16 +142,27 @@ fun DownloadsScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.downloads),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.items_available_offline, downloadedSongs.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.downloads),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.items_available_offline, downloadedSongs.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!isStandaloneOfflineMode) {
+                            LanguageTogglePill()
+                        }
+                    }
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // Dynamic Offline Status Banner

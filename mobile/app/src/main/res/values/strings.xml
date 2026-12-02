@@ -524,4 +524,47 @@
     <string name="msg_downloading_mobile_single">Downloading \"%1$s\" via mobile data</string>
     <string name="msg_downloading_mobile_plural">Downloading %1$d track(s) via mobile data</string>
     <string name="dialog_track_fallback">track</string>
+
+    <!-- Language Switcher -->
+    <string name="language_section">Language</string>
+    <string name="language_english">English</string>
+    <string name="language_vietnamese">Tiếng Việt</string>
+    <string name="language_code_en">EN</string>
+    <string name="language_code_vi">VI</string>
+    <string name="switch_language_cd">Switch language (English / Vietnamese)</string>
+
+    <!-- Network & Localized Errors -->
+    <string name="player_err_no_internet">No internet connection. Cannot play online tracks — reconnect or listen to downloaded songs.</string>
+    <string name="player_err_source_unavailable">Cannot play this track. The audio stream is unavailable.</string>
+    <string name="player_err_generic">Playback failed. Please try again later.</string>
+    <string name="err_no_internet_sync">No internet connection — unable to refresh catalog.</string>
+    <string name="err_no_internet_action">No internet connection. Please check your Wi-Fi or mobile data.</string>
+    <string name="err_timeout">Connection timed out. Please try again.</string>
+    <string name="err_permission_denied">You do not have permission to perform this action.</string>
+    <string name="err_auth_invalid_credentials">Email or password is incorrect.</string>
+    <string name="err_auth_email_in_use">This email address is already registered.</string>
+    <string name="err_auth_weak_password">Password is too weak. Please choose at least 8 characters.</string>
+    <string name="err_auth_invalid_email">Please enter a valid email address.</string>
+    <string name="err_auth_too_many_requests">Too many attempts. Please wait a moment and try again.</string>
+    <string name="err_auth_account_disabled">This account has been suspended or disabled.</string>
+    <string name="err_auth_signin_required">Please sign in to perform this action.</string>
+    <string name="err_studio_title_required">Title is required.</string>
+    <string name="err_studio_title_too_long">Title must not exceed 200 characters.</string>
+    <string name="err_studio_artist_required">Artist name is required.</string>
+    <string name="err_studio_artist_too_long">Artist name must not exceed 200 characters.</string>
+    <string name="err_studio_album_too_long">Album name must not exceed 200 characters.</string>
+    <string name="err_studio_album_id_too_long">Album ID must not exceed 100 characters.</string>
+    <string name="err_studio_duration_invalid">Duration must be between 1 and 86,400 seconds.</string>
+    <string name="err_studio_audio_url_required">Audio URL is required.</string>
+    <string name="err_studio_audio_url_invalid">Audio URL must start with http:// or https://.</string>
+    <string name="err_studio_cover_url_invalid">Cover URL must start with http:// or https://.</string>
+    <string name="err_studio_lyrics_too_long">Lyrics must not exceed 20,000 characters.</string>
+    <string name="err_studio_genres_too_many">You can select up to 20 genres.</string>
+    <string name="err_studio_year_invalid">Release year must be between 1900 and 2100.</string>
+    <string name="err_studio_label_required">Record label is required.</string>
+    <string name="err_studio_label_too_long">Record label must not exceed 200 characters.</string>
+    <string name="err_studio_bio_too_long">Bio must not exceed 5,000 characters.</string>
+    <string name="err_studio_image_url_invalid">Image URL must start with http:// or https://.</string>
+    <string name="err_studio_date_invalid">Invalid release date. Use YYYY-MM-DD or YYYY-MM-DD HH:mm.</string>
+    <string name="err_studio_album_delete_blocked">Cannot delete album while tracks still belong to it.</string>
 </resources>

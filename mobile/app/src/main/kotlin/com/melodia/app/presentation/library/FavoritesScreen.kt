@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.melodia.app.R
 import com.melodia.app.domain.model.Song
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.NeonViolet
@@ -69,8 +70,10 @@ fun FavoritesScreen(
                 Text(
                     text = stringResource(R.string.favorites_title_count, songs.size),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+                LanguageTogglePill()
             }
 
             if (songs.isNotEmpty()) {

@@ -140,6 +140,50 @@ object PlaybackPolicy {
     fun canSeekMediaItem(nextIndex: Int, queueSize: Int, mediaItemCount: Int): Boolean =
         nextIndex in 0 until queueSize && nextIndex < mediaItemCount
 
+    enum class PlaybackErrorKind {
+        NO_INTERNET,
+        OFFLINE_MODE_ONLY,
+        SOURCE_ERROR,
+        UNKNOWN
+    }
+
+    fun classifyPlaybackError(
+        isOnline: Boolean,
+        isOfflineModeOnly: Boolean,
+        isLocalEncrypted: Boolean,
+        errorMessage: String?,
+        causeClassNames: List<String> = emptyList(),
+        isNetworkErrorCode: Boolean = false
+    ): PlaybackErrorKind {
+        if (!isLocalEncrypted && isOfflineModeOnly) {
+            return PlaybackErrorKind.OFFLINE_MODE_ONLY
+        }
+        val lowerMsg = errorMessage?.lowercase().orEmpty()
+        val hasNetworkCause = causeClassNames.any { name ->
+            val lower = name.lowercase()
+            lower.contains("unknownhost") ||
+                lower.contains("connectexception") ||
+                lower.contains("sockettimeout") ||
+                lower.contains("noroutetohost") ||
+                lower.contains("socketexception") ||
+                lower.contains("httpdatasourceexception")
+        }
+        val hasNetworkText = lowerMsg.contains("unable to resolve host") ||
+            lowerMsg.contains("failed to connect") ||
+            lowerMsg.contains("network") ||
+            lowerMsg.contains("timeout") ||
+            lowerMsg.contains("offline") ||
+            lowerMsg.contains("connection")
+
+        if (!isLocalEncrypted && (!isOnline || isNetworkErrorCode || hasNetworkCause || hasNetworkText)) {
+            return PlaybackErrorKind.NO_INTERNET
+        }
+        if (lowerMsg.contains("source error") || !isLocalEncrypted) {
+            return PlaybackErrorKind.SOURCE_ERROR
+        }
+        return PlaybackErrorKind.UNKNOWN
+    }
+
     fun resolvePlaybackUri(song: Song, localEncryptedPath: String?): String {
         return if (!localEncryptedPath.isNullOrBlank()) {
             "melodia-enc://$localEncryptedPath"

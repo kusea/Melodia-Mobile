@@ -19,6 +19,7 @@ import com.melodia.app.data.local.downloads.DownloadGuardPolicy
 import com.melodia.app.data.local.downloads.DownloadedSongRecord
 import com.melodia.app.data.local.downloads.LocalDownloadStore
 import com.melodia.app.data.local.downloads.PausedDownloadRecord
+import com.melodia.app.data.local.preferences.AppLocaleManager
 import com.melodia.app.data.local.security.AesCipherManager
 import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
@@ -227,9 +228,10 @@ class DownloadWorker(
                 cancelNotification(songId)
                 return Result.failure()
             }
+            val localizedCtx = AppLocaleManager.wrapContext(applicationContext)
             showFinalNotification(
                 songId,
-                applicationContext.getString(R.string.download_notif_complete_title),
+                localizedCtx.getString(R.string.download_notif_complete_title),
                 "$title • $artist",
                 isError = false
             )
@@ -249,9 +251,10 @@ class DownloadWorker(
             encryptTempFile.delete()
             rawPartFile.delete()
             store.removePausedTask(songId)
+            val localizedCtx = AppLocaleManager.wrapContext(applicationContext)
             showFinalNotification(
                 songId,
-                applicationContext.getString(R.string.download_notif_failed_title),
+                localizedCtx.getString(R.string.download_notif_failed_title),
                 title,
                 isError = true
             )
@@ -312,12 +315,13 @@ class DownloadWorker(
     private fun getNotificationManager(): NotificationManager? {
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return null
+        val localizedCtx = AppLocaleManager.wrapContext(applicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val existing = manager.getNotificationChannel(DOWNLOAD_CHANNEL_ID)
             if (existing == null) {
                 val channel = NotificationChannel(
                     DOWNLOAD_CHANNEL_ID,
-                    applicationContext.getString(R.string.download_notif_channel_name),
+                    localizedCtx.getString(R.string.download_notif_channel_name),
                     NotificationManager.IMPORTANCE_LOW
                 )
                 manager.createNotificationChannel(channel)
@@ -346,6 +350,7 @@ class DownloadWorker(
     ) {
         if (!canPostNotifications()) return
         val manager = getNotificationManager() ?: return
+        val localizedCtx = AppLocaleManager.wrapContext(applicationContext)
         val indeterminate = totalBytes <= 0L
         val progressPercent = if (!indeterminate) {
             ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
@@ -354,10 +359,10 @@ class DownloadWorker(
         }
         val notification = NotificationCompat.Builder(applicationContext, DOWNLOAD_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(applicationContext.getString(R.string.download_notif_downloading_title, title))
+            .setContentTitle(localizedCtx.getString(R.string.download_notif_downloading_title, title))
             .setContentText(
                 if (indeterminate) {
-                    applicationContext.getString(R.string.download_notif_downloading_text)
+                    localizedCtx.getString(R.string.download_notif_downloading_text)
                 } else {
                     "$progressPercent%"
                 }

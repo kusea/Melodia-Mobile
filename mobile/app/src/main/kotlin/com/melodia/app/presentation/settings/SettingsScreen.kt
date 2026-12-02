@@ -44,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.melodia.app.R
+import com.melodia.app.data.local.preferences.AppLocaleManager
 import com.melodia.app.domain.model.User
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
 import com.melodia.app.presentation.theme.DarkSurfaceElevated
@@ -140,8 +143,10 @@ fun SettingsScreen(
                 Text(
                     text = stringResource(R.string.settings),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+                LanguageTogglePill()
             }
 
             // User Profile Section
@@ -241,6 +246,33 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = themeMode == key,
                                 onClick = { onThemeModeChange(key) },
+                                label = { Text(stringResource(labelRes)) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NeonViolet,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+                    val activeLanguage by AppLocaleManager.languageFlow.collectAsState()
+                    Text(
+                        text = stringResource(R.string.language_section),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            AppLocaleManager.LANGUAGE_EN to R.string.language_english,
+                            AppLocaleManager.LANGUAGE_VI to R.string.language_vietnamese
+                        ).forEach { (langKey, labelRes) ->
+                            FilterChip(
+                                selected = activeLanguage == langKey,
+                                onClick = { AppLocaleManager.setLanguage(context, langKey) },
                                 label = { Text(stringResource(labelRes)) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = NeonViolet,

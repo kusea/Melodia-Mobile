@@ -80,6 +80,7 @@ import coil.compose.AsyncImage
 import com.melodia.app.R
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.HiResGold
 import com.melodia.app.presentation.theme.NeonViolet
@@ -119,15 +120,22 @@ fun PlaylistDetailScreen(
                     .fillMaxSize()
                     .padding(20.dp)
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.nav_back),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    LanguageTogglePill()
                 }
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
@@ -286,6 +294,12 @@ fun PlaylistDetailScreen(
                             tint = Color.White
                         )
                     }
+                    LanguageTogglePill(
+                        onDarkOverlay = true,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .align(Alignment.TopEnd)
+                    )
                 }
             }
 

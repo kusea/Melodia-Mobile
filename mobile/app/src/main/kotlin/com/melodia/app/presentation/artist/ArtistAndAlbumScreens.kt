@@ -54,6 +54,7 @@ import com.melodia.app.R
 import com.melodia.app.domain.model.Album
 import com.melodia.app.domain.model.Artist
 import com.melodia.app.domain.model.Song
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
@@ -121,6 +122,12 @@ fun ArtistDetailScreen(
                             tint = Color.White
                         )
                     }
+                    LanguageTogglePill(
+                        onDarkOverlay = true,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .align(Alignment.TopEnd)
+                    )
                 }
             }
 
@@ -343,6 +350,12 @@ fun AlbumDetailScreen(
                             tint = Color.White
                         )
                     }
+                    LanguageTogglePill(
+                        onDarkOverlay = true,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .align(Alignment.TopEnd)
+                    )
                 }
             }
 
@@ -435,15 +448,22 @@ private fun DetailNotFoundScreen(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(48.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.nav_back),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.nav_back),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                LanguageTogglePill()
             }
             Box(
                 modifier = Modifier

@@ -12,6 +12,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.melodia.app.R
+import com.melodia.app.data.local.preferences.AppLocaleManager
 import com.melodia.app.data.local.preferences.PersistedPlaybackQueue
 import com.melodia.app.data.local.preferences.PersistedSong
 import com.melodia.app.data.local.preferences.PlaybackQueueStore
@@ -40,6 +42,8 @@ class PlayerRepositoryImpl(
     private val catalogRepository: CatalogRepository,
     private val resolveLocalEncryptedPath: (String) -> String? = { null },
     private val playbackQueueStore: PlaybackQueueStore? = null,
+    private val isOnlineProvider: () -> Boolean = { true },
+    private val isOfflineModeProvider: () -> Boolean = { false },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
 ) : PlayerRepository {
@@ -88,6 +92,22 @@ class PlayerRepositoryImpl(
     private val qualifiedPlayTracker = QualifiedPlayTracker()
     private val persistenceLock = Any()
     private var persistenceGeneration = 0L
+
+    private fun localizedContext(): Context = AppLocaleManager.wrapContext(context)
+
+    private fun isStreamBlockedOffline(song: Song?): Boolean =
+        song != null &&
+            resolveLocalEncryptedPath(song.id) == null &&
+            (isOfflineModeProvider() || !isOnlineProvider())
+
+    private fun emitOfflineBlockedError() {
+        val ctx = localizedContext()
+        _playbackError.value = if (isOfflineModeProvider()) {
+            ctx.getString(R.string.offline_msg_mode_enabled)
+        } else {
+            ctx.getString(R.string.player_err_no_internet)
+        }
+    }
 
     init {
         restorePersistedQueue()
@@ -189,6 +209,49 @@ class PlayerRepositoryImpl(
                         override fun onPlayerError(error: PlaybackException) {
                             _isPlaying.value = false
                             _isBuffering.value = false
+                            val activeSong = _currentSong.value
+                            val isLocalEncrypted = activeSong?.let {
+                                resolveLocalEncryptedPath(it.id) != null
+                            } ?: false
+                            val causeNames = buildList {
+                                var c: Throwable? = error.cause
+                                var depth = 0
+                                while (c != null && depth < 8) {
+                                    add(c::class.java.name)
+                                    c = c.cause
+                                    depth++
+                                }
+                            }
+                            val isNetworkErrorCode =
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                                    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                            val errorKind = PlaybackPolicy.classifyPlaybackError(
+                                isOnline = isOnlineProvider(),
+                                isOfflineModeOnly = isOfflineModeProvider(),
+                                isLocalEncrypted = isLocalEncrypted,
+                                errorMessage = error.localizedMessage,
+                                causeClassNames = causeNames,
+                                isNetworkErrorCode = isNetworkErrorCode
+                            )
+
+                            if (errorKind == PlaybackPolicy.PlaybackErrorKind.NO_INTERNET ||
+                                errorKind == PlaybackPolicy.PlaybackErrorKind.OFFLINE_MODE_ONLY
+                            ) {
+                                retryJob?.cancel()
+                                retryJob = null
+                                currentRetryCount = 0
+                                val ctx = localizedContext()
+                                _playbackError.value = if (errorKind == PlaybackPolicy.PlaybackErrorKind.OFFLINE_MODE_ONLY) {
+                                    ctx.getString(R.string.offline_msg_mode_enabled)
+                                } else {
+                                    ctx.getString(R.string.player_err_no_internet)
+                                }
+                                controller.pause()
+                                return
+                            }
+
                             val delayMs = PlaybackPolicy.retryDelayMsOrNull(currentRetryCount)
                             if (delayMs != null) {
                                 currentRetryCount++
@@ -203,11 +266,14 @@ class PlayerRepositoryImpl(
                                 retryJob?.cancel()
                                 retryJob = null
                                 currentRetryCount = 0
-                                _playbackError.value =
-                                    "Cannot play this song: ${error.localizedMessage ?: "Network or stream error"}"
+                                _playbackError.value = localizedContext().getString(
+                                    R.string.player_err_source_unavailable
+                                )
                                 val queue = _currentQueue.value
                                 val nextIndex = controller.currentMediaItemIndex + 1
-                                if (PlaybackPolicy.canSeekMediaItem(nextIndex, queue.size, controller.mediaItemCount)) {
+                                if (PlaybackPolicy.canSeekMediaItem(nextIndex, queue.size, controller.mediaItemCount) &&
+                                    !isStreamBlockedOffline(queue[nextIndex])
+                                ) {
                                     controller.seekToDefaultPosition(nextIndex)
                                     controller.prepare()
                                     controller.play()
@@ -315,6 +381,13 @@ class PlayerRepositoryImpl(
             if (user != null && !user.isGuest) {
                 runCatching { catalogRepository.recordPlayHistory(song.id) }
             }
+        }
+
+        if (isStreamBlockedOffline(song)) {
+            _isPlaying.value = false
+            mediaController?.pause()
+            emitOfflineBlockedError()
+            return
         }
 
         val startPlayback: () -> Unit = {
@@ -439,6 +512,12 @@ class PlayerRepositoryImpl(
             controller.pause()
             _isPlaying.value = false
         } else if (activeSong != null) {
+            if (isStreamBlockedOffline(activeSong)) {
+                controller.pause()
+                _isPlaying.value = false
+                emitOfflineBlockedError()
+                return
+            }
             scope.launch {
                 val isGuest = authRepository.getCurrentUser().firstOrNull()?.isGuest ?: true
                 val isLocalEncrypted = resolveLocalEncryptedPath(activeSong.id) != null
@@ -482,13 +561,20 @@ class PlayerRepositoryImpl(
             repeatMode = effectiveMode
         )
         if (targetIndex != null) {
+            val targetSong = queue[targetIndex]
+            if (isStreamBlockedOffline(targetSong)) {
+                mediaController?.pause()
+                _isPlaying.value = false
+                emitOfflineBlockedError()
+                return
+            }
             val controller = mediaController
             if (controller != null && controller.mediaItemCount == queue.size) {
                 controller.seekToDefaultPosition(targetIndex)
                 controller.prepare()
                 controller.play()
             } else {
-                playSong(queue[targetIndex], queue)
+                playSong(targetSong, queue)
             }
         } else {
             mediaController?.pause()
@@ -504,13 +590,20 @@ class PlayerRepositoryImpl(
         val current = _currentSong.value ?: return
         val currentIndex = queue.indexOfFirst { it.id == current.id }
         if (currentIndex > 0) {
+            val targetSong = queue[currentIndex - 1]
+            if (isStreamBlockedOffline(targetSong)) {
+                mediaController?.pause()
+                _isPlaying.value = false
+                emitOfflineBlockedError()
+                return
+            }
             val controller = mediaController
             if (controller != null && controller.mediaItemCount == queue.size) {
                 controller.seekToDefaultPosition(currentIndex - 1)
                 controller.prepare()
                 controller.play()
             } else {
-                playSong(queue[currentIndex - 1], queue)
+                playSong(targetSong, queue)
             }
         } else {
             seekTo(0)

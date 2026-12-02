@@ -20,7 +20,11 @@ import com.melodia.app.domain.repository.CatalogRepository
 import com.melodia.app.domain.repository.DownloadRepository
 import com.melodia.app.domain.repository.PlayerRepository
 import com.melodia.app.domain.repository.PlaylistRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 
 interface AppContainer {
@@ -83,13 +87,26 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     private val playbackQueueStore: PlaybackQueueStore by lazy {
         PlaybackQueueStore(File(context.filesDir, "melodia_queue"))
     }
+    @Volatile
+    private var offlineModeOnlySnapshot: Boolean = false
+
+    private val settingsObserverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO).apply {
+        launch {
+            settingsDataStore.isOfflineModeOnly.collect { enabled ->
+                offlineModeOnlySnapshot = enabled
+            }
+        }
+    }
+
     override val playerRepository: PlayerRepository by lazy {
         PlayerRepositoryImpl(
             context = context,
             authRepository = authRepository,
             catalogRepository = catalogRepository,
             resolveLocalEncryptedPath = localDownloadStore::getLocalFilePath,
-            playbackQueueStore = playbackQueueStore
+            playbackQueueStore = playbackQueueStore,
+            isOnlineProvider = { networkMonitor.isOnline.value },
+            isOfflineModeProvider = { offlineModeOnlySnapshot }
         )
     }
 }

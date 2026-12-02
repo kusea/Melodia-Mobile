@@ -282,4 +282,83 @@ class PlayerLogicTest {
         assertFalse(PlaybackPolicy.canSeekMediaItem(nextIndex = 2, queueSize = 3, mediaItemCount = 2))
         assertFalse(PlaybackPolicy.canSeekMediaItem(nextIndex = 0, queueSize = 0, mediaItemCount = 0))
     }
+
+    @Test
+    fun classifyPlaybackError_returnsOfflineModeOnly_whenOfflineModeEnabledAndNotLocal() {
+        val kind = PlaybackPolicy.classifyPlaybackError(
+            isOnline = true,
+            isOfflineModeOnly = true,
+            isLocalEncrypted = false,
+            errorMessage = "Source error"
+        )
+        assertEquals(PlaybackPolicy.PlaybackErrorKind.OFFLINE_MODE_ONLY, kind)
+    }
+
+    @Test
+    fun classifyPlaybackError_returnsNoInternet_whenDeviceOfflineOrNetworkCauseOrCode() {
+        assertEquals(
+            PlaybackPolicy.PlaybackErrorKind.NO_INTERNET,
+            PlaybackPolicy.classifyPlaybackError(
+                isOnline = false,
+                isOfflineModeOnly = false,
+                isLocalEncrypted = false,
+                errorMessage = "Source error"
+            )
+        )
+        assertEquals(
+            PlaybackPolicy.PlaybackErrorKind.NO_INTERNET,
+            PlaybackPolicy.classifyPlaybackError(
+                isOnline = true,
+                isOfflineModeOnly = false,
+                isLocalEncrypted = false,
+                errorMessage = "Source error",
+                causeClassNames = listOf("java.net.UnknownHostException")
+            )
+        )
+        assertEquals(
+            PlaybackPolicy.PlaybackErrorKind.NO_INTERNET,
+            PlaybackPolicy.classifyPlaybackError(
+                isOnline = true,
+                isOfflineModeOnly = false,
+                isLocalEncrypted = false,
+                errorMessage = "Source error",
+                isNetworkErrorCode = true
+            )
+        )
+    }
+
+    @Test
+    fun classifyPlaybackError_doesNotClassifyLocalEncryptedAsOfflineOrNoInternet() {
+        assertEquals(
+            PlaybackPolicy.PlaybackErrorKind.UNKNOWN,
+            PlaybackPolicy.classifyPlaybackError(
+                isOnline = false,
+                isOfflineModeOnly = true,
+                isLocalEncrypted = true,
+                errorMessage = "Decoder failure"
+            )
+        )
+        assertEquals(
+            PlaybackPolicy.PlaybackErrorKind.SOURCE_ERROR,
+            PlaybackPolicy.classifyPlaybackError(
+                isOnline = false,
+                isOfflineModeOnly = false,
+                isLocalEncrypted = true,
+                errorMessage = "Source error"
+            )
+        )
+    }
+
+    @Test
+    fun classifyPlaybackError_returnsSourceError_whenOnlineWithoutNetworkCause() {
+        assertEquals(
+            PlaybackPolicy.PlaybackErrorKind.SOURCE_ERROR,
+            PlaybackPolicy.classifyPlaybackError(
+                isOnline = true,
+                isOfflineModeOnly = false,
+                isLocalEncrypted = false,
+                errorMessage = "Source error"
+            )
+        )
+    }
 }

@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,8 @@ import com.melodia.app.domain.model.Genre
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.domain.repository.CatalogSyncStatus
+import com.melodia.app.presentation.common.ErrorMessageLocalizer
+import com.melodia.app.presentation.common.LanguageTogglePill
 import com.melodia.app.presentation.common.SongItemRow
 import com.melodia.app.presentation.theme.CyanAccent
 import com.melodia.app.presentation.theme.DarkBackground
@@ -184,11 +187,18 @@ fun SearchScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.nav_search),
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.nav_search),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    LanguageTogglePill()
+                }
                 Spacer(modifier = Modifier.height(12.dp))
 
                 OutlinedTextField(
@@ -314,6 +324,7 @@ fun SearchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val context = LocalContext.current
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.home_sync_issue),
@@ -321,7 +332,12 @@ fun SearchScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                             Text(
-                                text = syncStatus.errorMessage,
+                                text = ErrorMessageLocalizer.localize(
+                                    context,
+                                    syncStatus.errorMessage,
+                                    R.string.err_no_internet_sync,
+                                    isOnline = !isOfflineMode
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
