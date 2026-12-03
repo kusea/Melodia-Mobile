@@ -3,11 +3,13 @@ package com.melodia.app.data.repository
 import com.melodia.app.data.local.security.TokenStoreInterface
 import com.melodia.app.data.remote.firebase.AuthGateway
 import com.melodia.app.data.remote.firebase.FirebaseAuthGateway
+import com.melodia.app.data.remote.firebase.UserProfileUpdate
 import com.melodia.app.domain.model.User
 import com.melodia.app.domain.repository.AuthRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +20,7 @@ import kotlinx.coroutines.launch
 class AuthRepositoryImpl(
     private val tokenStore: TokenStoreInterface,
     private val authGateway: AuthGateway = FirebaseAuthGateway(),
-    scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
     private val onLogoutCleanup: suspend () -> Unit = {}
 ) : AuthRepository {
 
@@ -26,6 +28,7 @@ class AuthRepositoryImpl(
     private val existingUid = authGateway.currentUserId()?.takeIf { it.isNotBlank() }
     private val _isSessionRestoring = MutableStateFlow(existingUid != null)
     override val isSessionRestoring: StateFlow<Boolean> = _isSessionRestoring.asStateFlow()
+    private var profileObserverJob: Job? = null
 
     init {
         if (existingUid != null) {
@@ -48,9 +51,38 @@ class AuthRepositoryImpl(
                     if (restored == null) {
                         runCatching { authGateway.signOut() }
                         tokenStore.clear()
+                    } else if (!restored.isGuest) {
+                        startObservingUserProfile(restored.id)
                     }
                 } finally {
                     _isSessionRestoring.value = false
+                }
+            }
+        }
+    }
+
+    private fun startObservingUserProfile(uid: String) {
+        profileObserverJob?.cancel()
+        profileObserverJob = scope.launch {
+            authGateway.observeUserProfile(uid).collect { update ->
+                val active = currentUserFlow.value
+                if (active == null || active.id != uid || active.isGuest) {
+                    return@collect
+                }
+                when (update) {
+                    is UserProfileUpdate.Active -> {
+                        currentUserFlow.value = update.user
+                    }
+                    is UserProfileUpdate.Disabled -> {
+                        runCatching { onLogoutCleanup() }
+                        runCatching { authGateway.signOut() }
+                        tokenStore.clear()
+                        currentUserFlow.value = null
+                        profileObserverJob?.cancel()
+                    }
+                    is UserProfileUpdate.MissingOrUnchanged -> {
+                        // Keep active session intact if document snapshot is temporarily absent.
+                    }
                 }
             }
         }
@@ -68,6 +100,9 @@ class AuthRepositoryImpl(
         result.onSuccess { user ->
             tokenStore.userId = user.id
             currentUserFlow.value = user
+            if (!user.isGuest) {
+                startObservingUserProfile(user.id)
+            }
         }
         return result
     }
@@ -85,11 +120,16 @@ class AuthRepositoryImpl(
         result.onSuccess { user ->
             tokenStore.userId = user.id
             currentUserFlow.value = user
+            if (!user.isGuest) {
+                startObservingUserProfile(user.id)
+            }
         }
         return result
     }
 
     override suspend fun loginAsGuest(): User {
+        profileObserverJob?.cancel()
+        profileObserverJob = null
         tokenStore.clear()
         val guest = authGateway.signInAnonymously().getOrElse {
             User(
@@ -104,6 +144,8 @@ class AuthRepositoryImpl(
     }
 
     override suspend fun logout() {
+        profileObserverJob?.cancel()
+        profileObserverJob = null
         runCatching { onLogoutCleanup() }
         runCatching { authGateway.signOut() }
         tokenStore.clear()

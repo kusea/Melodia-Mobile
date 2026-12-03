@@ -9,7 +9,10 @@
 
     <!-- Home -->
     <string name="welcome_back">WELCOME BACK</string>
+    <string name="good_morning">Good morning ☀️</string>
+    <string name="good_afternoon">Good afternoon 🌤️</string>
     <string name="good_evening">Good evening ✨</string>
+    <string name="good_night">Good night 🌙</string>
     <string name="all_music">All Music</string>
     <string name="podcasts">Podcasts</string>
     <string name="quick_picks">Quick Picks</string>

@@ -334,9 +334,23 @@ fun MelodiaAppRoot(container: AppContainer) {
         }
     }
 
-    LaunchedEffect(currentUser) {
-        if (currentUser != null && !currentUser!!.isGuest && backStack.current == Screen.Auth && !authLoading) {
-            backStack.replaceAll(Screen.Home)
+    var hadAuthenticatedSession by remember { mutableStateOf(false) }
+    LaunchedEffect(currentUser, isSessionRestoring) {
+        if (currentUser != null) {
+            hadAuthenticatedSession = true
+            if (!currentUser!!.isGuest && backStack.current == Screen.Auth && !authLoading) {
+                backStack.replaceAll(Screen.Home)
+            }
+        } else if (hadAuthenticatedSession && !isSessionRestoring) {
+            hadAuthenticatedSession = false
+            val onUnauthScreen = backStack.current == Screen.Splash ||
+                backStack.current == Screen.Onboarding ||
+                backStack.current == Screen.Auth ||
+                backStack.current == Screen.OfflineDownloads
+            if (!onUnauthScreen) {
+                isNowPlayingExpanded = false
+                backStack.replaceAll(Screen.Auth)
+            }
         }
     }
 

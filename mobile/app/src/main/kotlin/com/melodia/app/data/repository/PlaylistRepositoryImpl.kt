@@ -11,6 +11,7 @@ import com.melodia.app.domain.repository.PlaylistRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -26,6 +27,7 @@ class PlaylistRepositoryImpl(
 ) : PlaylistRepository {
 
     private val storedPlaylistsFlow: Flow<List<StoredPlaylist>> = authRepository.getCurrentUser()
+        .distinctUntilChangedBy { it?.id to it?.isGuest }
         .flatMapLatest { user ->
             if (user == null || user.isGuest) flowOf(emptyList())
             else playlistDataSource.observeUserPlaylists(user.id)

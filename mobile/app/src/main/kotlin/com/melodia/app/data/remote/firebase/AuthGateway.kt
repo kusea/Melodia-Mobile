@@ -4,11 +4,23 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.melodia.app.domain.model.User
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.tasks.await
+
+sealed interface UserProfileUpdate {
+    data class Active(val user: User) : UserProfileUpdate
+    data class Disabled(val status: String) : UserProfileUpdate
+    data class MissingOrUnchanged(val fallbackUser: User? = null) : UserProfileUpdate
+}
 
 interface AuthGateway {
     fun currentUserId(): String?
@@ -17,6 +29,7 @@ interface AuthGateway {
     suspend fun register(username: String, email: String, password: String): Result<User>
     suspend fun signInAnonymously(): Result<User>
     suspend fun fetchUserProfile(uid: String): User?
+    fun observeUserProfile(uid: String): Flow<UserProfileUpdate> = emptyFlow()
     suspend fun savePreferredGenres(uid: String, genres: List<String>)
     suspend fun requestArtistRole(uid: String, artistName: String): Result<Unit> = Result.failure(UnsupportedOperationException())
     suspend fun signOut()
@@ -164,49 +177,73 @@ class FirebaseAuthGateway(
         }
         return try {
             val snapshot = firestore.collection("users").document(uid).get().await()
-            if (!snapshot.exists()) {
-                current?.let {
-                    User(
-                        id = uid,
-                        email = it.email.orEmpty(),
-                        displayName = it.displayName ?: it.email?.substringBefore("@") ?: "Listener",
-                        isGuest = it.isAnonymous
-                    )
-                }
-            } else {
-                val status = snapshot.getString("status") ?: "active"
-                if (status != "active") {
+            when (val mapped = mapUserSnapshot(uid, snapshot, current)) {
+                is UserProfileUpdate.Active -> mapped.user
+                is UserProfileUpdate.Disabled -> {
                     auth.signOut()
-                    throw IllegalStateException("Account has been $status.")
+                    throw IllegalStateException("Account has been ${mapped.status}.")
                 }
-                val genres = (snapshot.get("preferredGenres") as? List<*>)
-                    ?.filterIsInstance<String>()
-                    ?: emptyList()
-                User(
-                    id = uid,
-                    email = snapshot.getString("email") ?: current?.email.orEmpty(),
-                    displayName = snapshot.getString("displayName") ?: current?.displayName ?: "Listener",
-                    avatarUrl = snapshot.getString("avatarUrl").orEmpty(),
-                    isGuest = false,
-                    role = snapshot.getString("role") ?: "user",
-                    preferredGenres = genres,
-                    artistId = snapshot.getString("artistId"),
-                    artistRequestStatus = snapshot.getString("artistRequestStatus") ?: "none",
-                    requestedArtistName = snapshot.getString("requestedArtistName")
-                )
+                is UserProfileUpdate.MissingOrUnchanged -> mapped.fallbackUser
             }
         } catch (e: IllegalStateException) {
             throw e
         } catch (_: Exception) {
-            current?.let {
+            cachedUser(uid)
+        }
+    }
+
+    override fun observeUserProfile(uid: String): Flow<UserProfileUpdate> = callbackFlow {
+        val current = auth.currentUser
+        if (current != null && current.isAnonymous && current.uid == uid) {
+            awaitClose { }
+            return@callbackFlow
+        }
+        val listener = firestore.collection("users").document(uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) {
+                    return@addSnapshotListener
+                }
+                trySend(mapUserSnapshot(uid, snapshot, auth.currentUser))
+            }
+        awaitClose { listener.remove() }
+    }
+
+    private fun mapUserSnapshot(
+        uid: String,
+        snapshot: DocumentSnapshot,
+        current: FirebaseUser?
+    ): UserProfileUpdate {
+        if (!snapshot.exists()) {
+            val fallback = current?.takeIf { it.uid == uid }?.let {
                 User(
                     id = uid,
                     email = it.email.orEmpty(),
-                    displayName = it.displayName ?: "Listener",
+                    displayName = it.displayName ?: it.email?.substringBefore("@") ?: "Listener",
                     isGuest = it.isAnonymous
                 )
             }
+            return UserProfileUpdate.MissingOrUnchanged(fallback)
         }
+        val status = snapshot.getString("status") ?: "active"
+        if (status != "active") {
+            return UserProfileUpdate.Disabled(status)
+        }
+        val genres = (snapshot.get("preferredGenres") as? List<*>)
+            ?.filterIsInstance<String>()
+            ?: emptyList()
+        val user = User(
+            id = uid,
+            email = snapshot.getString("email") ?: current?.email.orEmpty(),
+            displayName = snapshot.getString("displayName") ?: current?.displayName ?: "Listener",
+            avatarUrl = snapshot.getString("avatarUrl").orEmpty(),
+            isGuest = false,
+            role = snapshot.getString("role") ?: "user",
+            preferredGenres = genres,
+            artistId = snapshot.getString("artistId"),
+            artistRequestStatus = snapshot.getString("artistRequestStatus") ?: "none",
+            requestedArtistName = snapshot.getString("requestedArtistName")
+        )
+        return UserProfileUpdate.Active(user)
     }
 
     override suspend fun savePreferredGenres(uid: String, genres: List<String>) {

@@ -17,6 +17,7 @@ import com.melodia.app.presentation.admin.ArtistStudioValidator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -32,18 +33,21 @@ class CatalogRepositoryImpl(
 ) : CatalogRepository {
 
     private val favoriteIdsFlow: Flow<Set<String>> = authRepository.getCurrentUser()
+        .distinctUntilChangedBy { it?.id to it?.isGuest }
         .flatMapLatest { user ->
             if (user == null || user.isGuest) flowOf(emptySet())
             else catalogDataSource.observeFavoriteIds(user.id)
         }
 
     private val followedArtistIdsFlow: Flow<Set<String>> = authRepository.getCurrentUser()
+        .distinctUntilChangedBy { it?.id to it?.isGuest }
         .flatMapLatest { user ->
             if (user == null || user.isGuest) flowOf(emptySet())
             else catalogDataSource.observeFollowedArtistIds(user.id)
         }
 
     private val recentSearchesFlow: Flow<List<String>> = authRepository.getCurrentUser()
+        .distinctUntilChangedBy { it?.id to it?.isGuest }
         .flatMapLatest { user ->
             val scopeKey = if (user == null || user.isGuest) "guest" else user.id
             val localFlow = localRecentSearchStore?.observeRecentSearches(scopeKey) ?: flowOf(emptyList())
@@ -135,6 +139,7 @@ class CatalogRepositoryImpl(
     }
 
     private val historyFlow: Flow<List<Song>> = authRepository.getCurrentUser()
+        .distinctUntilChangedBy { it?.id to it?.isGuest }
         .flatMapLatest { user ->
             if (user == null || user.isGuest) flowOf(emptyList())
             else catalogDataSource.observeHistorySongIds(user.id)
@@ -145,6 +150,7 @@ class CatalogRepositoryImpl(
         }
 
     private val historyEntriesFlow: Flow<List<HistoryEntry>> = authRepository.getCurrentUser()
+        .distinctUntilChangedBy { it?.id to it?.isGuest }
         .flatMapLatest { user ->
             if (user == null || user.isGuest) flowOf(emptyList())
             else catalogDataSource.observeHistoryRecords(user.id)

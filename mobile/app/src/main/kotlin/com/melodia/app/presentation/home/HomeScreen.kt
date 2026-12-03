@@ -41,10 +41,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +136,15 @@ fun HomeScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 96.dp)
             ) {
+            var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(60_000L)
+                    currentTimeMillis = System.currentTimeMillis()
+                }
+            }
+            val greetingRes = TimeGreetingResolver.greetingStringRes(currentTimeMillis)
+
             // Header
             Row(
                 modifier = Modifier
@@ -151,7 +163,7 @@ fun HomeScreen(
                         )
                     )
                     Text(
-                        text = stringResource(R.string.good_evening),
+                        text = stringResource(greetingRes),
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )

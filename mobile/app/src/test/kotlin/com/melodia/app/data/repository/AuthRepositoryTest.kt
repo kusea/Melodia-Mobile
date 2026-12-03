@@ -2,9 +2,12 @@ package com.melodia.app.data.repository
 
 import com.melodia.app.data.local.security.MemoryTokenStore
 import com.melodia.app.data.remote.firebase.AuthGateway
+import com.melodia.app.data.remote.firebase.UserProfileUpdate
 import com.melodia.app.domain.model.User
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -30,8 +33,11 @@ private class FakeAuthGateway : AuthGateway {
     var signOutCalled = false
     var savedGenres: Pair<String, List<String>>? = null
     var requestedArtist: Pair<String, String>? = null
+    val profileUpdates = MutableSharedFlow<UserProfileUpdate>(extraBufferCapacity = 8)
 
     override fun currentUserId(): String? = signedInUser?.id ?: initialUserId
+
+    override fun observeUserProfile(uid: String): Flow<UserProfileUpdate> = profileUpdates
 
     override suspend fun signIn(email: String, password: String): Result<User> {
         signInCalled = true
@@ -267,6 +273,61 @@ class AuthRepositoryTest {
         repo.logout()
 
         assertEquals(1, cleanupCount)
+        assertNull(tokenStore.userId)
+        assertNull(repo.getCurrentUser().first())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun realtimeProfileUpdate_promotesUserToArtistWithoutRelogin() = runTest {
+        val repo = AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = gateway,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        )
+        repo.login("user@test.com", "validPass123")
+        assertEquals("user", repo.getCurrentUser().first()?.role)
+
+        gateway.profileUpdates.emit(
+            UserProfileUpdate.Active(
+                User(
+                    id = "uid_1",
+                    email = "user@test.com",
+                    displayName = "user",
+                    isGuest = false,
+                    role = "artist",
+                    artistId = "art_99",
+                    artistRequestStatus = "approved",
+                    requestedArtistName = "Aurora Waves"
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        val updated = repo.getCurrentUser().first()
+        assertEquals("artist", updated?.role)
+        assertEquals("art_99", updated?.artistId)
+        assertEquals("approved", updated?.artistRequestStatus)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun realtimeProfileDisabled_signsOutAndClearsSessionImmediately() = runTest {
+        var cleanupCount = 0
+        val repo = AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = gateway,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            onLogoutCleanup = { cleanupCount++ }
+        )
+        repo.login("user@test.com", "validPass123")
+        assertNotNull(repo.getCurrentUser().first())
+
+        gateway.profileUpdates.emit(UserProfileUpdate.Disabled("suspended"))
+        advanceUntilIdle()
+
+        assertEquals(1, cleanupCount)
+        assertTrue(gateway.signOutCalled)
         assertNull(tokenStore.userId)
         assertNull(repo.getCurrentUser().first())
     }
