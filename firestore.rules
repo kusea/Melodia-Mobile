@@ -337,7 +337,7 @@ service cloud.firestore {
           'name', 'bio', 'imageUrl', 'monthlyListeners', 'isVerified'
         ]) &&
         hasOnlyAllowedFields([
-          'name', 'bio', 'imageUrl', 'monthlyListeners', 'isVerified',
+          'name', 'bio', 'bioVi', 'imageUrl', 'monthlyListeners', 'isVerified',
           'monthlyListenersCount', 'monthlyListenersMonth',
           'createdAt', 'updatedAt'
         ]) &&
@@ -351,7 +351,8 @@ service cloud.firestore {
         (!('monthlyListenersMonth' in data) ||
           (data.monthlyListenersMonth is string && data.monthlyListenersMonth.matches('^[0-9]{4}-[0-9]{2}$'))) &&
         isValidOptionalTimestamp(data, 'createdAt') &&
-        isValidOptionalTimestamp(data, 'updatedAt');
+        isValidOptionalTimestamp(data, 'updatedAt') &&
+        isValidOptionalString(data, 'bioVi', 0, 5000);
     }
 
     function isValidAlbum(data) {
@@ -381,7 +382,7 @@ service cloud.firestore {
           'name', 'description', 'coverUrl', 'creatorName', 'isPublic', 'songIds'
         ]) &&
         hasOnlyAllowedFields([
-          'name', 'description', 'coverUrl', 'creatorName', 'isPublic',
+          'name', 'description', 'descriptionVi' , 'coverUrl', 'creatorName', 'isPublic',
           'songIds', 'isCollaborative', 'isAutoSync', 'createdAt', 'updatedAt'
         ]) &&
         isStringWithLength(data.name, 1, 100) &&
@@ -392,6 +393,7 @@ service cloud.firestore {
         isValidList(data.songIds, 500) &&
         isValidOptionalBool(data, 'isCollaborative') &&
         isValidOptionalBool(data, 'isAutoSync') &&
+        isValidOptionalString(data, 'descriptionVi', 0, 1000) &&
         isValidOptionalTimestamp(data, 'createdAt') &&
         isValidOptionalTimestamp(data, 'updatedAt');
     }
@@ -399,12 +401,13 @@ service cloud.firestore {
     function isValidGenre(data) {
       return hasRequiredFields(['name', 'description', 'coverUrl', 'songIds']) &&
         hasOnlyAllowedFields([
-          'name', 'description', 'coverUrl', 'songIds', 'createdAt', 'updatedAt'
+          'name', 'description', 'descriptionVi', 'coverUrl', 'songIds', 'createdAt', 'updatedAt'
         ]) &&
         isStringWithLength(data.name, 1, 100) &&
         isStringWithLength(data.description, 0, 1000) &&
         isEmptyOrValidUrl(data.coverUrl) &&
         isValidList(data.songIds, 500) &&
+        isValidOptionalString(data, 'descriptionVi', 0, 1000) &&
         isValidOptionalTimestamp(data, 'createdAt') &&
         isValidOptionalTimestamp(data, 'updatedAt');
     }

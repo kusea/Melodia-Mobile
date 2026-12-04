@@ -125,10 +125,10 @@ class FirestoreCatalogDataSource(
 ) : CatalogDataSource {
 
     companion object {
-        private const val SONGS_PAGE_SIZE = 40L
-        private const val ARTISTS_PAGE_SIZE = 30L
-        private const val ALBUMS_PAGE_SIZE = 30L
-        private const val PLAYLISTS_LIMIT = 30L
+        private const val SONGS_PAGE_SIZE = 100L
+        private const val ARTISTS_PAGE_SIZE = 50L
+        private const val ALBUMS_PAGE_SIZE = 40L
+        private const val PLAYLISTS_LIMIT = 50L
         private const val GENRES_LIMIT = 50L
         private const val CACHE_TTL_MS = 5 * 60 * 1000L
 
@@ -224,7 +224,7 @@ class FirestoreCatalogDataSource(
                 hydrateFromCacheLocked()
             }
 
-            publishSyncStatus(isLoading = songsState.value.isEmpty(), errorMessage = null)
+            publishSyncStatus(isLoading = forceServer || songsState.value.isEmpty(), errorMessage = null)
 
             try {
                 fetchFirstPagesFromSourceLocked(Source.SERVER)

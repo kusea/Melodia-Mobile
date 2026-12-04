@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -45,6 +46,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -125,6 +127,7 @@ sealed class Screen {
     object Auth : Screen()
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MelodiaAppRoot(container: AppContainer) {
     val scope = rememberCoroutineScope()
@@ -132,6 +135,7 @@ fun MelodiaAppRoot(container: AppContainer) {
     val backStack = remember { NavigationBackStack<Screen>(Screen.Splash) }
     val currentScreen = backStack.current
     var isNowPlayingExpanded by remember { mutableStateOf(false) }
+    var returnToNowPlayingFromScreen by remember { mutableStateOf<Screen?>(null) }
     var authLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
@@ -373,11 +377,26 @@ fun MelodiaAppRoot(container: AppContainer) {
         }
     }
 
+    val popScreen: () -> Unit = {
+        val popped = backStack.current
+        backStack.pop()
+        if (popped == returnToNowPlayingFromScreen) {
+            returnToNowPlayingFromScreen = null
+            isNowPlayingExpanded = true
+        }
+    }
+
+    LaunchedEffect(isNowPlayingExpanded) {
+        if (isNowPlayingExpanded) {
+            returnToNowPlayingFromScreen = null
+        }
+    }
+
     BackHandler(enabled = isNowPlayingExpanded || backStack.canPop) {
         if (isNowPlayingExpanded) {
             isNowPlayingExpanded = false
         } else {
-            backStack.pop()
+            popScreen()
         }
     }
 
@@ -544,605 +563,640 @@ fun MelodiaAppRoot(container: AppContainer) {
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-            when (val screen = currentScreen) {
-                is Screen.Splash -> {
-                    SplashScreen()
-                }
+                    val renderCurrentScreen: @Composable () -> Unit = {
+                        when (val screen = currentScreen) {
+                            is Screen.Splash -> {
+                                SplashScreen()
+                            }
 
-                is Screen.Onboarding -> {
-                    OnboardingScreen(
-                        onComplete = {
-                            scope.launch {
-                                container.settingsDataStore.setOnboardingCompleted(true)
-                                backStack.replaceAll(Screen.Auth)
-                            }
-                        }
-                    )
-                }
-
-                is Screen.Home -> {
-                    HomeScreen(
-                        quickPicks = quickPicks,
-                        jumpBackIn = jumpBackIn,
-                        popularArtists = popularArtists,
-                        curatedPlaylists = curatedPlaylists,
-                        newReleases = newReleases,
-                        genres = allGenres,
-                        sonicChemistry = sonicChemistry,
-                        syncStatus = catalogSyncStatus,
-                        onRetrySync = {
-                            scope.launch {
-                                runCatching { container.catalogRepository.refreshCatalog() }
-                            }
-                        },
-                        onLoadMoreSongs = {
-                            scope.launch {
-                                runCatching { container.catalogRepository.loadMoreSongs() }
-                            }
-                        },
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, quickPicks)
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onSonicChemistryClick = { tracks ->
-                            tracks.firstOrNull()?.let { first ->
-                                playWithOfflineGuard(first, tracks)
-                            }
-                        },
-                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
-                        onPlaylistClick = { playlistId -> backStack.push(Screen.PlaylistDetail(playlistId)) },
-                        onOpenSettings = { backStack.push(Screen.Settings) },
-                        isArtistAccount = currentUser?.role == "artist" && currentUser?.isGuest == false,
-                        onOpenArtistStudio = {
-                            if (currentUser?.role == "artist") {
-                                backStack.push(Screen.ArtistStudio)
-                            }
-                        }
-                    )
-                }
-
-                is Screen.Search -> {
-                    SearchScreen(
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, listOf(song))
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
-                        onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
-                        onPlaylistClick = { playlistId -> backStack.push(Screen.PlaylistDetail(playlistId)) },
-                        searchSongs = { q ->
-                            allSongs.filter {
-                                it.title.contains(q, true) ||
-                                    it.artist.contains(q, true) ||
-                                    it.artists.any { a -> a.contains(q, true) } ||
-                                    it.album.contains(q, true) ||
-                                    it.genres.any { genre -> genre.contains(q, true) }
-                            }
-                        },
-                        searchArtists = { q ->
-                            popularArtists.filter { it.name.contains(q, true) }
-                        },
-                        searchAlbums = { q ->
-                            allAlbums.filter {
-                                it.title.contains(q, true) || it.artist.contains(q, true)
-                            }
-                        },
-                        searchPlaylists = { q ->
-                            curatedPlaylists.filter { it.name.contains(q, true) }
-                        },
-                        genres = allGenres,
-                        allSongs = allSongs,
-                        catalogVersion = allSongs.size + popularArtists.size + curatedPlaylists.size + allGenres.size,
-                        recentSearches = recentSearches,
-                        onRecordRecentSearch = { term ->
-                            scope.launch {
-                                runCatching { container.catalogRepository.saveRecentSearch(term) }
-                            }
-                        },
-                        onClearRecentSearches = {
-                            scope.launch {
-                                runCatching { container.catalogRepository.clearRecentSearches() }
-                            }
-                        },
-                        isOfflineMode = isOfflineModeOnly || !isOnline,
-                        syncStatus = catalogSyncStatus,
-                        onRetrySync = {
-                            scope.launch {
-                                runCatching { container.catalogRepository.refreshCatalog() }
-                            }
-                        }
-                    )
-                }
-
-                is Screen.Library -> {
-                    LibraryScreen(
-                        playlists = userPlaylists,
-                        favoriteSongs = favoriteSongs,
-                        followedArtists = popularArtists.filter { it.isFollowed },
-                        albums = allAlbums,
-                        downloadedSongs = downloadedSongs,
-                        onPlaylistClick = { id -> backStack.push(Screen.PlaylistDetail(id)) },
-                        onLikedSongsClick = { backStack.push(Screen.Favorites) },
-                        onHistoryClick = { backStack.push(Screen.History) },
-                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
-                        onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
-                        onDownloadedSongClick = { song -> playWithOfflineGuard(song, downloadedSongs) },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onCreatePlaylist = { name, desc, isPublic ->
-                            scope.launch {
-                                if (currentUser?.isGuest != false) {
-                                    snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_create_playlists))
-                                } else {
-                                    runCatching {
-                                        container.playlistRepository.createPlaylist(name, desc, isPublic)
-                                    }.onSuccess {
-                                        snackbarHostState.showSnackbar(context.getString(R.string.msg_created_playlist, name))
-                                    }.onFailure {
-                                        showErrorSnackbar(it, R.string.msg_could_not_create_playlist)
+                            is Screen.Onboarding -> {
+                                OnboardingScreen(
+                                    onComplete = {
+                                        scope.launch {
+                                            container.settingsDataStore.setOnboardingCompleted(true)
+                                            backStack.replaceAll(Screen.Auth)
+                                        }
                                     }
-                                }
+                                )
                             }
-                        },
-                        onRenamePlaylist = { id, newName ->
-                            scope.launch {
-                                container.playlistRepository.renamePlaylist(id, newName)
-                                    .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_renamed_playlist)) }
-                                    .onFailure { showErrorSnackbar(it, R.string.msg_rename_failed) }
-                            }
-                        },
-                        onUpdatePlaylist = { id, name, desc, isPublic ->
-                            scope.launch {
-                                container.playlistRepository.updatePlaylist(id, name, desc, isPublic)
-                                    .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_updated_playlist)) }
-                                    .onFailure { showErrorSnackbar(it, R.string.msg_update_failed) }
-                            }
-                        },
-                        onDeletePlaylist = { id ->
-                            scope.launch {
-                                container.playlistRepository.deletePlaylist(id)
-                                    .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_deleted_playlist)) }
-                                    .onFailure { showErrorSnackbar(it, R.string.msg_delete_failed) }
-                            }
-                        }
-                    )
-                }
 
-                is Screen.Favorites -> {
-                    FavoritesScreen(
-                        songs = favoriteSongs,
-                        onBack = { backStack.pop() },
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, favoriteSongs)
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onPlayAll = {
-                            favoriteSongs.firstOrNull()?.let { first ->
-                                playWithOfflineGuard(first, favoriteSongs)
+                            is Screen.Home -> {
+                                HomeScreen(
+                                    quickPicks = quickPicks,
+                                    jumpBackIn = jumpBackIn,
+                                    popularArtists = popularArtists,
+                                    curatedPlaylists = curatedPlaylists,
+                                    newReleases = newReleases,
+                                    genres = allGenres,
+                                    sonicChemistry = sonicChemistry,
+                                    syncStatus = catalogSyncStatus,
+                                    onRetrySync = {
+                                        scope.launch {
+                                            runCatching { container.catalogRepository.refreshCatalog() }
+                                        }
+                                    },
+                                    onLoadMoreSongs = {
+                                        scope.launch {
+                                            runCatching { container.catalogRepository.loadMoreSongs() }
+                                        }
+                                    },
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, quickPicks)
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onSonicChemistryClick = { tracks ->
+                                        tracks.firstOrNull()?.let { first ->
+                                            playWithOfflineGuard(first, tracks)
+                                        }
+                                    },
+                                    onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
+                                    onPlaylistClick = { playlistId -> backStack.push(Screen.PlaylistDetail(playlistId)) },
+                                    onOpenSettings = { backStack.push(Screen.Settings) },
+                                    isArtistAccount = currentUser?.role == "artist" && currentUser?.isGuest == false,
+                                    onOpenArtistStudio = {
+                                        if (currentUser?.role == "artist") {
+                                            backStack.push(Screen.ArtistStudio)
+                                        }
+                                    }
+                                )
                             }
-                        },
-                        onShuffleAll = {
-                            val shuffled = favoriteSongs.shuffled()
-                            shuffled.firstOrNull()?.let { first ->
-                                playWithOfflineGuard(first, shuffled)
-                            }
-                        }
-                    )
-                }
 
-                is Screen.Downloads, is Screen.OfflineDownloads -> {
-                    val isStandaloneOffline = screen is Screen.OfflineDownloads
-                    DownloadsScreen(
-                        downloadedSongs = downloadedSongs,
-                        activeTasks = activeTasks,
-                        storageInfo = storageInfo,
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, downloadedSongs)
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onShuffleAll = {
-                            if (downloadedSongs.isNotEmpty()) {
-                                val shuffled = downloadedSongs.shuffled()
-                                playWithOfflineGuard(shuffled.first(), shuffled)
+                            is Screen.Search -> {
+                                SearchScreen(
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, listOf(song))
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
+                                    onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
+                                    onPlaylistClick = { playlistId -> backStack.push(Screen.PlaylistDetail(playlistId)) },
+                                    searchSongs = { q ->
+                                        allSongs.filter {
+                                            it.title.contains(q, true) ||
+                                                it.artist.contains(q, true) ||
+                                                it.artists.any { a -> a.contains(q, true) } ||
+                                                it.album.contains(q, true) ||
+                                                it.genres.any { genre -> genre.contains(q, true) }
+                                        }
+                                    },
+                                    searchArtists = { q ->
+                                        popularArtists.filter { it.name.contains(q, true) }
+                                    },
+                                    searchAlbums = { q ->
+                                        allAlbums.filter {
+                                            it.title.contains(q, true) || it.artist.contains(q, true)
+                                        }
+                                    },
+                                    searchPlaylists = { q ->
+                                        curatedPlaylists.filter { it.name.contains(q, true) }
+                                    },
+                                    genres = allGenres,
+                                    allSongs = allSongs,
+                                    catalogVersion = allSongs.size + popularArtists.size + curatedPlaylists.size + allGenres.size,
+                                    recentSearches = recentSearches,
+                                    onRecordRecentSearch = { term ->
+                                        scope.launch {
+                                            runCatching { container.catalogRepository.saveRecentSearch(term) }
+                                        }
+                                    },
+                                    onClearRecentSearches = {
+                                        scope.launch {
+                                            runCatching { container.catalogRepository.clearRecentSearches() }
+                                        }
+                                    },
+                                    isOfflineMode = isOfflineModeOnly || !isOnline,
+                                    syncStatus = catalogSyncStatus,
+                                    onRetrySync = {
+                                        scope.launch {
+                                            runCatching { container.catalogRepository.refreshCatalog() }
+                                        }
+                                    }
+                                )
                             }
-                        },
-                        onDeleteDownload = { songId ->
-                            scope.launch { container.downloadRepository.deleteDownload(songId) }
-                        },
-                        onPauseTask = { songId ->
-                            scope.launch { container.downloadRepository.pauseDownload(songId) }
-                        },
-                        onCancelTask = { songId ->
-                            scope.launch { container.downloadRepository.deleteDownload(songId) }
-                        },
-                        onRetryDownload = { songId ->
-                            scope.launch {
-                                runCatching { container.downloadRepository.resumeDownload(songId) }
-                                    .onSuccess { outcome ->
-                                        when (outcome) {
-                                            DownloadEnqueueOutcome.WAITING_FOR_WIFI -> {
-                                                val targetSong = allSongs.find { it.id == songId }
-                                                    ?: container.catalogRepository.getSongById(songId).firstOrNull()
-                                                if (targetSong != null) {
-                                                    cellularConfirmSongs = listOf(targetSong)
+
+                            is Screen.Library -> {
+                                LibraryScreen(
+                                    playlists = userPlaylists,
+                                    favoriteSongs = favoriteSongs,
+                                    followedArtists = popularArtists.filter { it.isFollowed },
+                                    albums = allAlbums,
+                                    downloadedSongs = downloadedSongs,
+                                    onPlaylistClick = { id -> backStack.push(Screen.PlaylistDetail(id)) },
+                                    onLikedSongsClick = { backStack.push(Screen.Favorites) },
+                                    onHistoryClick = { backStack.push(Screen.History) },
+                                    onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) },
+                                    onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
+                                    onDownloadedSongClick = { song -> playWithOfflineGuard(song, downloadedSongs) },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onCreatePlaylist = { name, desc, isPublic ->
+                                        scope.launch {
+                                            if (currentUser?.isGuest != false) {
+                                                snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_create_playlists))
+                                            } else {
+                                                runCatching {
+                                                    container.playlistRepository.createPlaylist(name, desc, isPublic)
+                                                }.onSuccess {
+                                                    snackbarHostState.showSnackbar(context.getString(R.string.msg_created_playlist, name))
+                                                }.onFailure {
+                                                    showErrorSnackbar(it, R.string.msg_could_not_create_playlist)
                                                 }
                                             }
-                                            DownloadEnqueueOutcome.INSUFFICIENT_STORAGE ->
-                                                snackbarHostState.showSnackbar(
-                                                    context.getString(R.string.download_insufficient_storage)
-                                                )
-                                            else -> Unit
+                                        }
+                                    },
+                                    onRenamePlaylist = { id, newName ->
+                                        scope.launch {
+                                            container.playlistRepository.renamePlaylist(id, newName)
+                                                .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_renamed_playlist)) }
+                                                .onFailure { showErrorSnackbar(it, R.string.msg_rename_failed) }
+                                        }
+                                    },
+                                    onUpdatePlaylist = { id, name, desc, isPublic ->
+                                        scope.launch {
+                                            container.playlistRepository.updatePlaylist(id, name, desc, isPublic)
+                                                .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_updated_playlist)) }
+                                                .onFailure { showErrorSnackbar(it, R.string.msg_update_failed) }
+                                        }
+                                    },
+                                    onDeletePlaylist = { id ->
+                                        scope.launch {
+                                            container.playlistRepository.deletePlaylist(id)
+                                                .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_deleted_playlist)) }
+                                                .onFailure { showErrorSnackbar(it, R.string.msg_delete_failed) }
                                         }
                                     }
-                                    .onFailure { err ->
-                                        showErrorSnackbar(err, R.string.msg_download_failed)
-                                    }
+                                )
                             }
-                        },
-                        onExportMp3 = triggerExportMp3,
-                        isStandaloneOfflineMode = isStandaloneOffline,
-                        onBackToAuth = { backStack.pop() }
-                    )
-                }
 
-                is Screen.PlaylistDetail -> {
-                    val userOwned = userPlaylists.find { it.id == screen.playlistId }
-                    val playlist = userOwned ?: curatedPlaylists.find { it.id == screen.playlistId }
-                    PlaylistDetailScreen(
-                        playlist = playlist,
-                        onBack = { backStack.pop() },
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, playlist?.songs ?: listOf(song))
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onPlayAll = {
-                            playlist?.songs?.firstOrNull()?.let { song ->
-                                playWithOfflineGuard(song, playlist.songs)
-                            }
-                        },
-                        onShuffleAll = {
-                            val shuffled = playlist?.songs?.shuffled().orEmpty()
-                            shuffled.firstOrNull()?.let { song ->
-                                playWithOfflineGuard(song, shuffled)
-                            }
-                        },
-                        onDownloadAll = {
-                            scope.launch {
-                                if (appControl.killSwitchDownloads) {
-                                    snackbarHostState.showSnackbar(context.getString(R.string.remote_cfg_downloads_paused_msg))
-                                    return@launch
-                                }
-                                if (currentUser?.isGuest != false) {
-                                    snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_download))
-                                    return@launch
-                                }
-                                var queued = 0
-                                val waitingWifiSongs = mutableListOf<Song>()
-                                var insufficient = 0
-                                playlist?.songs?.forEach { s ->
-                                    runCatching { container.downloadRepository.enqueueDownload(s) }.onSuccess { outcome ->
-                                        when (outcome) {
-                                            DownloadEnqueueOutcome.QUEUED -> queued++
-                                            DownloadEnqueueOutcome.WAITING_FOR_WIFI -> waitingWifiSongs.add(s)
-                                            DownloadEnqueueOutcome.INSUFFICIENT_STORAGE -> insufficient++
-                                            else -> Unit
+                            is Screen.Favorites -> {
+                                FavoritesScreen(
+                                    songs = favoriteSongs,
+                                    onBack = { backStack.pop() },
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, favoriteSongs)
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onPlayAll = {
+                                        favoriteSongs.firstOrNull()?.let { first ->
+                                            playWithOfflineGuard(first, favoriteSongs)
+                                        }
+                                    },
+                                    onShuffleAll = {
+                                        val shuffled = favoriteSongs.shuffled()
+                                        shuffled.firstOrNull()?.let { first ->
+                                            playWithOfflineGuard(first, shuffled)
                                         }
                                     }
-                                }
-                                if (waitingWifiSongs.isNotEmpty()) {
-                                    cellularConfirmSongs = waitingWifiSongs
-                                }
-                                val msg = when {
-                                    insufficient > 0 -> context.getString(R.string.msg_insufficient_storage_multi, insufficient)
-                                    waitingWifiSongs.isNotEmpty() && queued == 0 -> null
-                                    queued > 0 -> context.getString(R.string.msg_queued_tracks_download, queued)
-                                    else -> context.getString(R.string.msg_all_tracks_downloaded)
-                                }
-                                if (msg != null) {
-                                    snackbarHostState.showSnackbar(msg)
-                                }
+                                )
                             }
-                        },
-                        isUserPlaylist = userOwned != null,
-                        onUpdatePlaylist = if (userOwned != null) {
-                            { name, desc, isPublic ->
-                                scope.launch {
-                                    container.playlistRepository.updatePlaylist(userOwned.id, name, desc, isPublic)
-                                        .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_updated_playlist)) }
-                                        .onFailure { showErrorSnackbar(it, R.string.msg_update_failed) }
-                                }
-                            }
-                        } else null,
-                        onDeletePlaylist = if (userOwned != null) {
-                            {
-                                backStack.pop()
-                                scope.launch {
-                                    runCatching { container.playlistRepository.deletePlaylist(userOwned.id) }
-                                        .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_deleted_playlist)) }
-                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_delete_playlist) }
-                                }
-                            }
-                        } else null,
-                        onRemoveSong = if (userOwned != null) {
-                            { song ->
-                                scope.launch {
-                                    runCatching { container.playlistRepository.removeSongFromPlaylist(userOwned.id, song.id) }
-                                        .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_removed_song_named, song.title)) }
-                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_remove_song) }
-                                }
-                            }
-                        } else null,
-                        onRemoveSongAt = if (userOwned != null) {
-                            { index ->
-                                val removedTitle = userOwned.songs.getOrNull(index)?.title
-                                scope.launch {
-                                    runCatching { container.playlistRepository.removeSongAt(userOwned.id, index) }
-                                        .onSuccess {
-                                            snackbarHostState.showSnackbar(
-                                                if (removedTitle != null) {
-                                                    context.getString(R.string.msg_removed_song_named, removedTitle)
-                                                } else {
-                                                    context.getString(R.string.msg_removed_song)
+
+                            is Screen.Downloads, is Screen.OfflineDownloads -> {
+                                val isStandaloneOffline = screen is Screen.OfflineDownloads
+                                DownloadsScreen(
+                                    downloadedSongs = downloadedSongs,
+                                    activeTasks = activeTasks,
+                                    storageInfo = storageInfo,
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, downloadedSongs)
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onShuffleAll = {
+                                        if (downloadedSongs.isNotEmpty()) {
+                                            val shuffled = downloadedSongs.shuffled()
+                                            playWithOfflineGuard(shuffled.first(), shuffled)
+                                        }
+                                    },
+                                    onDeleteDownload = { songId ->
+                                        scope.launch { container.downloadRepository.deleteDownload(songId) }
+                                    },
+                                    onPauseTask = { songId ->
+                                        scope.launch { container.downloadRepository.pauseDownload(songId) }
+                                    },
+                                    onCancelTask = { songId ->
+                                        scope.launch { container.downloadRepository.deleteDownload(songId) }
+                                    },
+                                    onRetryDownload = { songId ->
+                                        scope.launch {
+                                            runCatching { container.downloadRepository.resumeDownload(songId) }
+                                                .onSuccess { outcome ->
+                                                    when (outcome) {
+                                                        DownloadEnqueueOutcome.WAITING_FOR_WIFI -> {
+                                                            val targetSong = allSongs.find { it.id == songId }
+                                                                ?: container.catalogRepository.getSongById(songId).firstOrNull()
+                                                            if (targetSong != null) {
+                                                                cellularConfirmSongs = listOf(targetSong)
+                                                            }
+                                                        }
+                                                        DownloadEnqueueOutcome.INSUFFICIENT_STORAGE ->
+                                                            snackbarHostState.showSnackbar(
+                                                                context.getString(R.string.download_insufficient_storage)
+                                                            )
+                                                        else -> Unit
+                                                    }
                                                 }
+                                                .onFailure { err ->
+                                                    showErrorSnackbar(err, R.string.msg_download_failed)
+                                                }
+                                        }
+                                    },
+                                    onExportMp3 = triggerExportMp3,
+                                    isStandaloneOfflineMode = isStandaloneOffline,
+                                    onBackToAuth = { backStack.pop() }
+                                )
+                            }
+
+                            is Screen.PlaylistDetail -> {
+                                val userOwned = userPlaylists.find { it.id == screen.playlistId }
+                                val playlist = userOwned ?: curatedPlaylists.find { it.id == screen.playlistId }
+                                PlaylistDetailScreen(
+                                    playlist = playlist,
+                                    onBack = { backStack.pop() },
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, playlist?.songs ?: listOf(song))
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onPlayAll = {
+                                        playlist?.songs?.firstOrNull()?.let { song ->
+                                            playWithOfflineGuard(song, playlist.songs)
+                                        }
+                                    },
+                                    onShuffleAll = {
+                                        val shuffled = playlist?.songs?.shuffled().orEmpty()
+                                        shuffled.firstOrNull()?.let { song ->
+                                            playWithOfflineGuard(song, shuffled)
+                                        }
+                                    },
+                                    onDownloadAll = {
+                                        scope.launch {
+                                            if (appControl.killSwitchDownloads) {
+                                                snackbarHostState.showSnackbar(context.getString(R.string.remote_cfg_downloads_paused_msg))
+                                                return@launch
+                                            }
+                                            if (currentUser?.isGuest != false) {
+                                                snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_download))
+                                                return@launch
+                                            }
+                                            var queued = 0
+                                            val waitingWifiSongs = mutableListOf<Song>()
+                                            var insufficient = 0
+                                            playlist?.songs?.forEach { s ->
+                                                runCatching { container.downloadRepository.enqueueDownload(s) }.onSuccess { outcome ->
+                                                    when (outcome) {
+                                                        DownloadEnqueueOutcome.QUEUED -> queued++
+                                                        DownloadEnqueueOutcome.WAITING_FOR_WIFI -> waitingWifiSongs.add(s)
+                                                        DownloadEnqueueOutcome.INSUFFICIENT_STORAGE -> insufficient++
+                                                        else -> Unit
+                                                    }
+                                                }
+                                            }
+                                            if (waitingWifiSongs.isNotEmpty()) {
+                                                cellularConfirmSongs = waitingWifiSongs
+                                            }
+                                            val msg = when {
+                                                insufficient > 0 -> context.getString(R.string.msg_insufficient_storage_multi, insufficient)
+                                                waitingWifiSongs.isNotEmpty() && queued == 0 -> null
+                                                queued > 0 -> context.getString(R.string.msg_queued_tracks_download, queued)
+                                                else -> context.getString(R.string.msg_all_tracks_downloaded)
+                                            }
+                                            if (msg != null) {
+                                                snackbarHostState.showSnackbar(msg)
+                                            }
+                                        }
+                                    },
+                                    isUserPlaylist = userOwned != null,
+                                    onUpdatePlaylist = if (userOwned != null) {
+                                        { name, desc, isPublic ->
+                                            scope.launch {
+                                                container.playlistRepository.updatePlaylist(userOwned.id, name, desc, isPublic)
+                                                    .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_updated_playlist)) }
+                                                    .onFailure { showErrorSnackbar(it, R.string.msg_update_failed) }
+                                            }
+                                        }
+                                    } else null,
+                                    onDeletePlaylist = if (userOwned != null) {
+                                        {
+                                            backStack.pop()
+                                            scope.launch {
+                                                runCatching { container.playlistRepository.deletePlaylist(userOwned.id) }
+                                                    .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_deleted_playlist)) }
+                                                    .onFailure { showErrorSnackbar(it, R.string.msg_could_not_delete_playlist) }
+                                            }
+                                        }
+                                    } else null,
+                                    onRemoveSong = if (userOwned != null) {
+                                        { song ->
+                                            scope.launch {
+                                                runCatching { container.playlistRepository.removeSongFromPlaylist(userOwned.id, song.id) }
+                                                    .onSuccess { snackbarHostState.showSnackbar(context.getString(R.string.msg_removed_song_named, song.title)) }
+                                                    .onFailure { showErrorSnackbar(it, R.string.msg_could_not_remove_song) }
+                                            }
+                                        }
+                                    } else null,
+                                    onRemoveSongAt = if (userOwned != null) {
+                                        { index ->
+                                            val removedTitle = userOwned.songs.getOrNull(index)?.title
+                                            scope.launch {
+                                                runCatching { container.playlistRepository.removeSongAt(userOwned.id, index) }
+                                                    .onSuccess {
+                                                        snackbarHostState.showSnackbar(
+                                                            if (removedTitle != null) {
+                                                                context.getString(R.string.msg_removed_song_named, removedTitle)
+                                                            } else {
+                                                                context.getString(R.string.msg_removed_song)
+                                                            }
+                                                        )
+                                                    }
+                                                    .onFailure { showErrorSnackbar(it, R.string.msg_could_not_remove_song) }
+                                            }
+                                        }
+                                    } else null,
+                                    onReorderSongs = if (userOwned != null) {
+                                        { fromIndex, toIndex ->
+                                            scope.launch {
+                                                container.playlistRepository.reorderPlaylistSongs(userOwned.id, fromIndex, toIndex)
+                                                    .onFailure { showErrorSnackbar(it, R.string.msg_could_not_reorder_songs) }
+                                            }
+                                        }
+                                    } else null,
+                                    onAddSongToPlaylist = if (userOwned != null) {
+                                        { songId ->
+                                            addSongToPlaylistWithFeedback(userOwned.id, userOwned.name, songId)
+                                        }
+                                    } else null,
+                                    availableCatalogSongs = allSongs
+                                )
+                            }
+
+                            is Screen.ArtistDetail -> {
+                                val matchedArtist = popularArtists.find { it.id == screen.artistId }
+                                    ?: popularArtists.find { it.name.equals(screen.artistId, ignoreCase = true) }
+                                    ?: run {
+                                        val artistSongs = allSongs.filter {
+                                            it.artistId == screen.artistId || it.artist.contains(screen.artistId, ignoreCase = true) ||
+                                                it.artists.any { a -> a.equals(screen.artistId, ignoreCase = true) }
+                                        }
+                                        val artistAlbums = allAlbums.filter {
+                                            it.artistId == screen.artistId || it.artist.equals(screen.artistId, ignoreCase = true)
+                                        }
+                                        if (artistSongs.isEmpty() && artistAlbums.isEmpty()) null
+                                        else {
+                                            val resolvedName = artistSongs.firstNotNullOfOrNull {
+                                                s -> 
+                                                val idx = s.artistIds.indexOf(screen.artistId)
+                                                if (idx >= 0) s.artists.getOrNull(idx) else null
+                                            } ?: artistSongs.firstOrNull()?.artist ?: artistAlbums.firstOrNull()?.artist ?: "Artist"
+                                            com.melodia.app.domain.model.Artist(
+                                                id = screen.artistId,
+                                                name = resolvedName,
+                                                bio = "",
+                                                imageUrl = artistSongs.firstOrNull()?.coverUrl ?: artistAlbums.firstOrNull()?.coverUrl.orEmpty(),
+                                                monthlyListeners = "0",
+                                                isVerified = false,
+                                                topSongs = artistSongs,
+                                                albums = artistAlbums
                                             )
                                         }
-                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_remove_song) }
+                                    }
+                                ArtistDetailScreen(
+                                    artist = matchedArtist,
+                                    onBack = popScreen,
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, matchedArtist?.topSongs ?: listOf(song))
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onPlayAll = {
+                                        val tracks = matchedArtist?.topSongs.orEmpty()
+                                        tracks.firstOrNull()?.let { first ->
+                                            playWithOfflineGuard(first, tracks)
+                                        }
+                                    },
+                                    onShuffleAll = {
+                                        val shuffled = matchedArtist?.topSongs?.shuffled().orEmpty()
+                                        shuffled.firstOrNull()?.let { first ->
+                                            playWithOfflineGuard(first, shuffled)
+                                        }
+                                    },
+                                    onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
+                                    onToggleFollow = { artistId ->
+                                        scope.launch {
+                                            if (currentUser?.isGuest != false) {
+                                                snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_follow))
+                                            } else {
+                                                runCatching { container.catalogRepository.toggleFollowArtist(artistId) }
+                                                    .onFailure { showErrorSnackbar(it, R.string.msg_follow_failed) }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            is Screen.AlbumDetail -> {
+                                val album by container.catalogRepository.getAlbumById(screen.albumId)
+                                    .collectAsState(initial = allAlbums.find { it.id == screen.albumId })
+                                AlbumDetailScreen(
+                                    album = album,
+                                    onBack = popScreen,
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, album?.songs ?: listOf(song))
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onPlayAll = {
+                                        val tracks = album?.songs.orEmpty()
+                                        tracks.firstOrNull()?.let { first ->
+                                            playWithOfflineGuard(first, tracks)
+                                        }
+                                    },
+                                    onShuffleAll = {
+                                        val shuffled = album?.songs?.shuffled().orEmpty()
+                                        shuffled.firstOrNull()?.let { first ->
+                                            playWithOfflineGuard(first, shuffled)
+                                        }
+                                    },
+                                    onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) }
+                                )
+                            }
+
+                            is Screen.History -> {
+                                val groupedHistorySongs = remember(listeningHistoryEntries) {
+                                    HistoryGrouper.groupByDay(listeningHistoryEntries)
+                                        .flatMap { group -> group.entries.map { it.song } }
+                                        .distinctBy { it.id }
+                                }
+                                HistoryScreen(
+                                    entries = listeningHistoryEntries,
+                                    onBack = { backStack.pop() },
+                                    onSongClick = { song ->
+                                        playWithOfflineGuard(song, groupedHistorySongs)
+                                    },
+                                    onSongMoreClick = { song -> actionSheetSong = song },
+                                    onClearHistory = {
+                                        scope.launch {
+                                            runCatching { container.catalogRepository.clearListeningHistory() }
+                                                .onFailure { err -> showErrorSnackbar(err, R.string.msg_history_clear_failed) }
+                                        }
+                                    }
+                                )
+                            }
+
+                            is Screen.Settings -> {
+                                val totalUsedBytes = remember(storageInfo.melodiaUsedBytes, cacheRefreshTick) {
+                                    storageInfo.melodiaUsedBytes + AudioStreamCache.usedBytes(context)
+                                }
+                                SettingsScreen(
+                                    currentUser = currentUser,
+                                    themeMode = themeMode,
+                                    audioQuality = audioQuality,
+                                    isWifiOnly = isWifiOnly,
+                                    isOfflineModeOnly = isOfflineModeOnly,
+                                    isTextScalingEnabled = isTextScalingEnabled,
+                                    melodiaUsedBytes = totalUsedBytes,
+                                    onThemeModeChange = { mode ->
+                                        scope.launch { container.settingsDataStore.setThemeMode(mode) }
+                                    },
+                                    onAudioQualityChange = { quality ->
+                                        scope.launch { container.settingsDataStore.setAudioQuality(quality) }
+                                    },
+                                    onWifiOnlyChange = { enabled ->
+                                        scope.launch { container.settingsDataStore.setWifiOnly(enabled) }
+                                    },
+                                    onOfflineModeChange = { enabled ->
+                                        scope.launch { container.settingsDataStore.setOfflineModeOnly(enabled) }
+                                    },
+                                    onTextScalingChange = { enabled ->
+                                        scope.launch { container.settingsDataStore.setTextScalingEnabled(enabled) }
+                                    },
+                                    onClearCache = {
+                                        AudioStreamCache.clear(context)
+                                        runCatching {
+                                            context.cacheDir.listFiles()?.forEach { child ->
+                                                if (child.name != "melodia_stream_cache") {
+                                                    child.deleteRecursively()
+                                                }
+                                            }
+                                        }
+                                        cacheRefreshTick++
+                                    },
+                                    onOpenArtistStudio = {
+                                        if (currentUser?.role == "artist") {
+                                            backStack.push(Screen.ArtistStudio)
+                                        }
+                                    },
+                                    onRequestArtistRole = { stageName ->
+                                        scope.launch {
+                                            container.authRepository.requestArtistRole(stageName)
+                                                .onSuccess {
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.msg_artist_request_submitted, stageName)
+                                                    )
+                                                }
+                                                .onFailure { err -> showErrorSnackbar(err, R.string.msg_artist_request_failed) }
+                                        }
+                                    },
+                                    onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true },
+                                    onDeleteAccount = {
+                                        deleteAccountError = null
+                                        showDeleteAccountDialog = true
+                                    },
+                                    onBack = { backStack.pop() },
+                                    onLogout = {
+                                        scope.launch {
+                                            container.authRepository.logout()
+                                            backStack.replaceAll(Screen.Auth)
+                                        }
+                                    },
+                                    onOpenAuth = { backStack.push(Screen.Auth) }
+                                )
+                            }
+
+                            is Screen.ArtistStudio -> {
+                                if (currentUser?.role == "artist") {
+                                    ArtistStudioScreen(
+                                        currentUser = currentUser,
+                                        onBack = { backStack.pop() },
+                                        catalogRepository = container.catalogRepository
+                                    )
+                                } else {
+                                    LaunchedEffect(Unit) {
+                                        backStack.pop()
+                                    }
                                 }
                             }
-                        } else null,
-                        onReorderSongs = if (userOwned != null) {
-                            { fromIndex, toIndex ->
+
+                            is Screen.Auth -> {
+                                AuthScreen(
+                                    onLoginSubmit = { email, pass ->
+                                        scope.launch {
+                                            authLoading = true
+                                            authError = null
+                                            val result = container.authRepository.login(email, pass)
+                                            authLoading = false
+                                            result.onSuccess {
+                                                backStack.replaceAll(Screen.Home)
+                                            }.onFailure { err ->
+                                                authError = err.message ?: context.getString(R.string.msg_login_failed)
+                                            }
+                                        }
+                                    },
+                                    onRegisterSubmit = { user, email, pass, genres ->
+                                        scope.launch {
+                                            authLoading = true
+                                            authError = null
+                                            val result = container.authRepository.register(user, email, pass)
+                                            if (result.isSuccess) {
+                                                container.authRepository.savePreferredGenres(genres)
+                                                authLoading = false
+                                                backStack.replaceAll(Screen.Home)
+                                            } else {
+                                                authLoading = false
+                                                authError = result.exceptionOrNull()?.message
+                                                    ?: context.getString(R.string.msg_registration_failed)
+                                            }
+                                        }
+                                    },
+                                    onGuestLogin = {
+                                        scope.launch {
+                                            authLoading = true
+                                            authError = null
+                                            container.authRepository.loginAsGuest()
+                                            authLoading = false
+                                            backStack.replaceAll(Screen.Home)
+                                        }
+                                    },
+                                    availableGenreNames = allGenres.map { it.name },
+                                    isLoading = authLoading,
+                                    errorMessage = authError,
+                                    onClearError = { authError = null },
+                                    isOnline = isOnline,
+                                    onOpenOfflineDownloads = { backStack.push(Screen.OfflineDownloads) },
+                                    onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true }
+                                )
+                            }
+                        }
+                    }
+
+                    val enablePullRefresh = currentScreen !in listOf(
+                        Screen.Auth,
+                        Screen.Onboarding,
+                        Screen.Splash,
+                        Screen.OfflineDownloads,
+                        Screen.ArtistStudio
+                    )
+
+                    if (enablePullRefresh) {
+                        PullToRefreshBox(
+                            isRefreshing = catalogSyncStatus.isLoading,
+                            onRefresh = {
                                 scope.launch {
-                                    container.playlistRepository.reorderPlaylistSongs(userOwned.id, fromIndex, toIndex)
-                                        .onFailure { showErrorSnackbar(it, R.string.msg_could_not_reorder_songs) }
+                                    runCatching { container.catalogRepository.refreshCatalog() }
+                                        .onFailure { showErrorSnackbar(it, R.string.err_no_internet_sync) }
                                 }
-                            }
-                        } else null,
-                        onAddSongToPlaylist = if (userOwned != null) {
-                            { songId ->
-                                addSongToPlaylistWithFeedback(userOwned.id, userOwned.name, songId)
-                            }
-                        } else null,
-                        availableCatalogSongs = allSongs
-                    )
-                }
-
-                is Screen.ArtistDetail -> {
-                    val matchedArtist = popularArtists.find { it.id == screen.artistId }
-                        ?: popularArtists.find { it.name.equals(screen.artistId, ignoreCase = true) }
-                        ?: run {
-                            val artistSongs = allSongs.filter {
-                                it.artistId == screen.artistId || it.artist.equals(screen.artistId, ignoreCase = true)
-                            }
-                            val artistAlbums = allAlbums.filter {
-                                it.artistId == screen.artistId || it.artist.equals(screen.artistId, ignoreCase = true)
-                            }
-                            if (artistSongs.isEmpty() && artistAlbums.isEmpty()) null
-                            else com.melodia.app.domain.model.Artist(
-                                id = screen.artistId,
-                                name = artistSongs.firstOrNull()?.artist ?: artistAlbums.firstOrNull()?.artist ?: "Artist",
-                                bio = "",
-                                imageUrl = artistSongs.firstOrNull()?.coverUrl ?: artistAlbums.firstOrNull()?.coverUrl.orEmpty(),
-                                monthlyListeners = "0",
-                                isVerified = false,
-                                topSongs = artistSongs,
-                                albums = artistAlbums
-                            )
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            renderCurrentScreen()
                         }
-                    ArtistDetailScreen(
-                        artist = matchedArtist,
-                        onBack = { backStack.pop() },
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, matchedArtist?.topSongs ?: listOf(song))
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onPlayAll = {
-                            val tracks = matchedArtist?.topSongs.orEmpty()
-                            tracks.firstOrNull()?.let { first ->
-                                playWithOfflineGuard(first, tracks)
-                            }
-                        },
-                        onShuffleAll = {
-                            val shuffled = matchedArtist?.topSongs?.shuffled().orEmpty()
-                            shuffled.firstOrNull()?.let { first ->
-                                playWithOfflineGuard(first, shuffled)
-                            }
-                        },
-                        onAlbumClick = { albumId -> backStack.push(Screen.AlbumDetail(albumId)) },
-                        onToggleFollow = { artistId ->
-                            scope.launch {
-                                if (currentUser?.isGuest != false) {
-                                    snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_follow))
-                                } else {
-                                    runCatching { container.catalogRepository.toggleFollowArtist(artistId) }
-                                        .onFailure { showErrorSnackbar(it, R.string.msg_follow_failed) }
-                                }
-                            }
-                        }
-                    )
-                }
-
-                is Screen.AlbumDetail -> {
-                    val album by container.catalogRepository.getAlbumById(screen.albumId)
-                        .collectAsState(initial = allAlbums.find { it.id == screen.albumId })
-                    AlbumDetailScreen(
-                        album = album,
-                        onBack = { backStack.pop() },
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, album?.songs ?: listOf(song))
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onPlayAll = {
-                            val tracks = album?.songs.orEmpty()
-                            tracks.firstOrNull()?.let { first ->
-                                playWithOfflineGuard(first, tracks)
-                            }
-                        },
-                        onShuffleAll = {
-                            val shuffled = album?.songs?.shuffled().orEmpty()
-                            shuffled.firstOrNull()?.let { first ->
-                                playWithOfflineGuard(first, shuffled)
-                            }
-                        },
-                        onArtistClick = { artistId -> backStack.push(Screen.ArtistDetail(artistId)) }
-                    )
-                }
-
-                is Screen.History -> {
-                    val groupedHistorySongs = remember(listeningHistoryEntries) {
-                        HistoryGrouper.groupByDay(listeningHistoryEntries)
-                            .flatMap { group -> group.entries.map { it.song } }
-                            .distinctBy { it.id }
-                    }
-                    HistoryScreen(
-                        entries = listeningHistoryEntries,
-                        onBack = { backStack.pop() },
-                        onSongClick = { song ->
-                            playWithOfflineGuard(song, groupedHistorySongs)
-                        },
-                        onSongMoreClick = { song -> actionSheetSong = song },
-                        onClearHistory = {
-                            scope.launch {
-                                runCatching { container.catalogRepository.clearListeningHistory() }
-                                    .onFailure { err -> showErrorSnackbar(err, R.string.msg_history_clear_failed) }
-                            }
-                        }
-                    )
-                }
-
-                is Screen.Settings -> {
-                    val totalUsedBytes = remember(storageInfo.melodiaUsedBytes, cacheRefreshTick) {
-                        storageInfo.melodiaUsedBytes + AudioStreamCache.usedBytes(context)
-                    }
-                    SettingsScreen(
-                        currentUser = currentUser,
-                        themeMode = themeMode,
-                        audioQuality = audioQuality,
-                        isWifiOnly = isWifiOnly,
-                        isOfflineModeOnly = isOfflineModeOnly,
-                        isTextScalingEnabled = isTextScalingEnabled,
-                        melodiaUsedBytes = totalUsedBytes,
-                        onThemeModeChange = { mode ->
-                            scope.launch { container.settingsDataStore.setThemeMode(mode) }
-                        },
-                        onAudioQualityChange = { quality ->
-                            scope.launch { container.settingsDataStore.setAudioQuality(quality) }
-                        },
-                        onWifiOnlyChange = { enabled ->
-                            scope.launch { container.settingsDataStore.setWifiOnly(enabled) }
-                        },
-                        onOfflineModeChange = { enabled ->
-                            scope.launch { container.settingsDataStore.setOfflineModeOnly(enabled) }
-                        },
-                        onTextScalingChange = { enabled ->
-                            scope.launch { container.settingsDataStore.setTextScalingEnabled(enabled) }
-                        },
-                        onClearCache = {
-                            AudioStreamCache.clear(context)
-                            runCatching {
-                                context.cacheDir.listFiles()?.forEach { child ->
-                                    if (child.name != "melodia_stream_cache") {
-                                        child.deleteRecursively()
-                                    }
-                                }
-                            }
-                            cacheRefreshTick++
-                        },
-                        onOpenArtistStudio = {
-                            if (currentUser?.role == "artist") {
-                                backStack.push(Screen.ArtistStudio)
-                            }
-                        },
-                        onRequestArtistRole = { stageName ->
-                            scope.launch {
-                                container.authRepository.requestArtistRole(stageName)
-                                    .onSuccess {
-                                        snackbarHostState.showSnackbar(
-                                            context.getString(R.string.msg_artist_request_submitted, stageName)
-                                        )
-                                    }
-                                    .onFailure { err -> showErrorSnackbar(err, R.string.msg_artist_request_failed) }
-                            }
-                        },
-                        onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true },
-                        onDeleteAccount = {
-                            deleteAccountError = null
-                            showDeleteAccountDialog = true
-                        },
-                        onBack = { backStack.pop() },
-                        onLogout = {
-                            scope.launch {
-                                container.authRepository.logout()
-                                backStack.replaceAll(Screen.Auth)
-                            }
-                        },
-                        onOpenAuth = { backStack.push(Screen.Auth) }
-                    )
-                }
-
-                is Screen.ArtistStudio -> {
-                    if (currentUser?.role == "artist") {
-                        ArtistStudioScreen(
-                            currentUser = currentUser,
-                            onBack = { backStack.pop() },
-                            catalogRepository = container.catalogRepository
-                        )
                     } else {
-                        LaunchedEffect(Unit) {
-                            backStack.pop()
-                        }
+                        renderCurrentScreen()
                     }
-                }
-
-                is Screen.Auth -> {
-                    AuthScreen(
-                        onLoginSubmit = { email, pass ->
-                            scope.launch {
-                                authLoading = true
-                                authError = null
-                                val result = container.authRepository.login(email, pass)
-                                authLoading = false
-                                result.onSuccess {
-                                    backStack.replaceAll(Screen.Home)
-                                }.onFailure { err ->
-                                    authError = err.message ?: context.getString(R.string.msg_login_failed)
-                                }
-                            }
-                        },
-                        onRegisterSubmit = { user, email, pass, genres ->
-                            scope.launch {
-                                authLoading = true
-                                authError = null
-                                val result = container.authRepository.register(user, email, pass)
-                                if (result.isSuccess) {
-                                    container.authRepository.savePreferredGenres(genres)
-                                    authLoading = false
-                                    backStack.replaceAll(Screen.Home)
-                                } else {
-                                    authLoading = false
-                                    authError = result.exceptionOrNull()?.message
-                                        ?: context.getString(R.string.msg_registration_failed)
-                                }
-                            }
-                        },
-                        onGuestLogin = {
-                            scope.launch {
-                                authLoading = true
-                                authError = null
-                                container.authRepository.loginAsGuest()
-                                authLoading = false
-                                backStack.replaceAll(Screen.Home)
-                            }
-                        },
-                        availableGenreNames = allGenres.map { it.name },
-                        isLoading = authLoading,
-                        errorMessage = authError,
-                        onClearError = { authError = null },
-                        isOnline = isOnline,
-                        onOpenOfflineDownloads = { backStack.push(Screen.OfflineDownloads) },
-                        onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true }
-                    )
-                }
-            }
                 }
             }
 
@@ -1195,8 +1249,10 @@ fun MelodiaAppRoot(container: AppContainer) {
                     onOpenLyrics = { showLyricsSheet = true },
                     onOpenCredits = { creditsSheetSong = activeSong },
                     onArtistClick = { artistId ->
+                        val target = Screen.ArtistDetail(artistId)
+                        returnToNowPlayingFromScreen = target
                         isNowPlayingExpanded = false
-                        backStack.push(Screen.ArtistDetail(artistId))
+                        backStack.push(target)
                     },
                     onAddToPlaylist = {
                         val target = activeSong
@@ -1288,12 +1344,20 @@ fun MelodiaAppRoot(container: AppContainer) {
             onExportMp3 = triggerExportMp3,
             onOpenSleepTimer = { showSleepTimerSheet = true },
             onViewArtist = { artistId ->
+                val target = Screen.ArtistDetail(artistId)
+                if (isNowPlayingExpanded) {
+                    returnToNowPlayingFromScreen = target
+                }
                 isNowPlayingExpanded = false
-                backStack.push(Screen.ArtistDetail(artistId))
+                backStack.push(target)
             },
             onViewAlbum = { albumId ->
+                val target = Screen.AlbumDetail(albumId)
+                if (isNowPlayingExpanded) {
+                    returnToNowPlayingFromScreen = target
+                }
                 isNowPlayingExpanded = false
-                backStack.push(Screen.AlbumDetail(albumId))
+                backStack.push(target)
             },
             onViewCredits = { song -> creditsSheetSong = song },
             onReportSong = { song ->
@@ -1308,9 +1372,13 @@ fun MelodiaAppRoot(container: AppContainer) {
             song = creditsSheetSong?.let { s -> allSongs.find { it.id == s.id } ?: s },
             onDismiss = { creditsSheetSong = null },
             onArtistClick = { artistId ->
+                val target = Screen.ArtistDetail(artistId)
+                if (isNowPlayingExpanded) {
+                    returnToNowPlayingFromScreen = target
+                }
                 creditsSheetSong = null
                 isNowPlayingExpanded = false
-                backStack.push(Screen.ArtistDetail(artistId))
+                backStack.push(target)
             }
         )
     }

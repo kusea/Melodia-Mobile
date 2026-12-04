@@ -45,3 +45,7 @@
 
 # EncryptedSharedPreferences / Tink
 -keepclassmembers class * extends com.google.crypto.tink.shaded.protobuf.GeneratedMessageLite { *; }
+
+# ML Kit On-Device Translation & Language ID
+-dontwarn com.google.mlkit.**
+-keep class com.google.mlkit.** { *; }

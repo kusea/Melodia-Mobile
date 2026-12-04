@@ -178,14 +178,25 @@ fun SongActionSheet(
                 }
             )
 
-            ActionRowItem(
-                icon = Icons.Default.Person,
-                title = stringResource(R.string.action_view_artist),
-                onClick = {
-                    onViewArtist(song.artistId.ifBlank { song.artist })
-                    onDismiss()
-                }
-            )
+            val artistNames = song.artists.ifEmpty {
+                if (song.artist.isNotBlank()) listOf(song.artist) else emptyList()
+            }
+            artistNames.forEachIndexed { idx, artistName ->
+                val targetId = song.artistIds.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                    ?: if (idx == 0) song.artistId.ifBlank { artistName } else artistName
+                ActionRowItem(
+                    icon = Icons.Default.Person,
+                    title = if (artistNames.size > 1) {
+                        "${stringResource(R.string.action_view_artist)}: $artistName"
+                    } else {
+                        stringResource(R.string.action_view_artist)
+                    },
+                    onClick = {
+                        onViewArtist(targetId)
+                        onDismiss()
+                    }
+                )
+            }
 
             ActionRowItem(
                 icon = Icons.Default.Info,

@@ -121,6 +121,7 @@ object FirestoreMappers {
             id = id,
             name = data["name"] as? String ?: "Unknown Genre",
             description = data["description"] as? String ?: "",
+            descriptionVi = data["descriptionVi"] as? String ?: "",
             coverUrl = data["coverUrl"] as? String ?: "",
             songIds = songIds
         )
@@ -136,6 +137,7 @@ object FirestoreMappers {
             id = id,
             name = data["name"] as? String ?: "Unknown Artist",
             bio = data["bio"] as? String ?: "",
+            bioVi = data["bioVi"] as? String ?: "",
             imageUrl = data["imageUrl"] as? String ?: "",
             monthlyListeners = data["monthlyListeners"] as? String ?: "0",
             isVerified = data["isVerified"] as? Boolean ?: false,
@@ -197,6 +199,7 @@ object FirestoreMappers {
             id = id,
             name = data["name"] as? String ?: "Untitled Playlist",
             description = data["description"] as? String ?: "",
+            descriptionVi = data["descriptionVi"] as? String ?: "",
             coverUrl = data["coverUrl"] as? String ?: "",
             creatorName = data["creatorName"] as? String ?: "You",
             isPublic = data["isPublic"] as? Boolean ?: true,

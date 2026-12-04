@@ -590,15 +590,17 @@ function resolveArtistNames(artistIds) {
 }
 
 function resolveSongArtistInfo(song) {
+  const validIds = new Set(state.artists.map((a) => a.id));
+  const hasCatalog = validIds.size > 0;
   const ids = [];
   if (Array.isArray(song?.artistIds)) {
     song.artistIds.forEach((id) => {
       const clean = typeof id === "string" ? id.trim() : "";
-      if (clean && !ids.includes(clean)) ids.push(clean);
+      if (clean && !ids.includes(clean) && (!hasCatalog || validIds.has(clean))) ids.push(clean);
     });
   }
   const primaryId = typeof song?.artistId === "string" ? song.artistId.trim() : "";
-  if (primaryId && !ids.includes(primaryId)) {
+  if (primaryId && !ids.includes(primaryId) && (!hasCatalog || validIds.has(primaryId))) {
     ids.unshift(primaryId);
   }
   if (ids.length === 0 && typeof song?.artist === "string" && song.artist.trim()) {
@@ -3646,7 +3648,7 @@ function formatLrcTimestamp(seconds, includeBrackets = true) {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   const centis = Math.floor((safeMs % 1000) / 10);
-  const body = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(centis).padStart(2, "0")}`;
+  const body = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(centis).padStart(3, "0")}`;
   return includeBrackets ? `[${body}]` : body;
 }
 

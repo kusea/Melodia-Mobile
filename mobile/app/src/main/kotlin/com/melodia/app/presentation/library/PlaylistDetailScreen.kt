@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.melodia.app.R
+import com.melodia.app.data.local.preferences.AppLocaleManager
+import com.melodia.app.presentation.common.rememberTranslatedText
 import com.melodia.app.domain.model.Playlist
 import com.melodia.app.domain.model.Song
 import com.melodia.app.presentation.common.LanguageTogglePill
@@ -329,10 +332,13 @@ fun PlaylistDetailScreen(
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (playlist.description.isNotBlank()) {
+
+                    val lang by AppLocaleManager.languageFlow.collectAsState()
+                    val localizedDescription = rememberTranslatedText(playlist.localizedDescription(lang))
+                    if (localizedDescription.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = playlist.description,
+                            text = localizedDescription,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

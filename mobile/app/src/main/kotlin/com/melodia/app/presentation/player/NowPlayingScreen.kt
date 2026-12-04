@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -423,6 +425,7 @@ private fun NowPlayingLosslessBadge() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NowPlayingTrackHeader(
     song: Song,
@@ -445,16 +448,37 @@ private fun NowPlayingTrackHeader(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = song.artist,
-                style = MaterialTheme.typography.titleMedium,
-                color = CyanAccent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable {
-                    onArtistClick(song.artistId.ifBlank { song.artist })
+            
+            val artistNames = song.artists.ifEmpty { 
+                if (song.artist.isNotBlank()) listOf(song.artist) else emptyList()
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                artistNames.forEachIndexed { index, artistName ->
+                    val targetArtistId = song.artistIds.getOrNull(index)?.takeIf { it.isNotBlank() } ?: if (index == 0) song.artistId.takeIf { it.isNotBlank() } else null
+
+                    Text(
+                        text = artistName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CyanAccent,
+                        modifier = Modifier.clickable {
+                            onArtistClick( targetArtistId ?: artistName)
+                        }
+                    )
+
+                    if (index < artistNames.lastIndex) {
+                        Text(
+                            text = ", ",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CyanAccent
+                        )
+                    }
                 }
-            )
+            }
+
             song.releaseDateMs?.let { releaseMs ->
                 val formattedDate = remember(releaseMs) {
                     java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())

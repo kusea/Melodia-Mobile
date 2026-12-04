@@ -160,4 +160,8 @@ dependencies {
 
   // OkHttp (Audio downloads from Cloudinary)
   implementation(libs.okhttp)
+
+  // ML Kit On-Device Translation (auto-translate artist bio & descriptions)
+  implementation(libs.mlkit.translate)
+  implementation(libs.mlkit.language.id)
 }

@@ -11,16 +11,24 @@ data class Playlist(
     val isAutoSync: Boolean = true,
     val songCount: Int = 0,
     val durationSec: Int = 0,
-    val songs: List<Song> = emptyList()
-)
+    val songs: List<Song> = emptyList(),
+    val descriptionVi: String = ""
+) {
+    fun localizedDescription(language: String): String =
+        if (language == "vi" && descriptionVi.isNotBlank()) descriptionVi else description
+}
 
 data class Genre(
     val id: String,
     val name: String,
     val description: String = "",
     val coverUrl: String = "",
-    val songIds: List<String> = emptyList()
-)
+    val songIds: List<String> = emptyList(),
+    val descriptionVi: String = ""
+) {
+    fun localizedDescription(language: String): String =
+        if (language == "vi" && descriptionVi.isNotBlank()) descriptionVi else description
+}
 
 data class User(
     val id: String,

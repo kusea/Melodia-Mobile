@@ -9,8 +9,12 @@ data class Artist(
     val isVerified: Boolean = true,
     val isFollowed: Boolean = false,
     val topSongs: List<Song> = emptyList(),
-    val albums: List<Album> = emptyList()
-)
+    val albums: List<Album> = emptyList(),
+    val bioVi: String = ""
+) {
+    fun localizedBio(language: String): String =
+        if (language == "vi" && bioVi.isNotBlank()) bioVi else bio
+}
 
 data class Album(
     val id: String,
