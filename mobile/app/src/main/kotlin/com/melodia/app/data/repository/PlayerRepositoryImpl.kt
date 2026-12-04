@@ -44,6 +44,7 @@ class PlayerRepositoryImpl(
     private val playbackQueueStore: PlaybackQueueStore? = null,
     private val isOnlineProvider: () -> Boolean = { true },
     private val isOfflineModeProvider: () -> Boolean = { false },
+    private val isStreamingDisabledProvider: () -> Boolean = { false },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
 ) : PlayerRepository {
@@ -98,14 +99,14 @@ class PlayerRepositoryImpl(
     private fun isStreamBlockedOffline(song: Song?): Boolean =
         song != null &&
             resolveLocalEncryptedPath(song.id) == null &&
-            (isOfflineModeProvider() || !isOnlineProvider())
+            (isOfflineModeProvider() || isStreamingDisabledProvider() || !isOnlineProvider())
 
     private fun emitOfflineBlockedError() {
         val ctx = localizedContext()
-        _playbackError.value = if (isOfflineModeProvider()) {
-            ctx.getString(R.string.offline_msg_mode_enabled)
-        } else {
-            ctx.getString(R.string.player_err_no_internet)
+        _playbackError.value = when {
+            isStreamingDisabledProvider() -> ctx.getString(R.string.remote_cfg_streaming_paused_msg)
+            isOfflineModeProvider() -> ctx.getString(R.string.offline_msg_mode_enabled)
+            else -> ctx.getString(R.string.player_err_no_internet)
         }
     }
 

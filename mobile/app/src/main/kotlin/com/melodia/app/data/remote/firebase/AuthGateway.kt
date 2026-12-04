@@ -1,8 +1,10 @@
 package com.melodia.app.data.remote.firebase
 
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -32,6 +34,7 @@ interface AuthGateway {
     fun observeUserProfile(uid: String): Flow<UserProfileUpdate> = emptyFlow()
     suspend fun savePreferredGenres(uid: String, genres: List<String>)
     suspend fun requestArtistRole(uid: String, artistName: String): Result<Unit> = Result.failure(UnsupportedOperationException())
+    suspend fun deleteAccount(password: String): Result<Unit> = Result.failure(UnsupportedOperationException())
     suspend fun signOut()
 }
 
@@ -270,6 +273,48 @@ class FirebaseAuthGateway(
                 )
             ).await()
         }.map { }
+    }
+
+    override suspend fun deleteAccount(password: String): Result<Unit> {
+        val current = auth.currentUser
+            ?: return Result.failure(IllegalStateException("No signed-in user"))
+        if (current.isAnonymous) {
+            return Result.failure(IllegalStateException("Guest accounts cannot be deleted"))
+        }
+        val cleanPassword = password
+        if (cleanPassword.isBlank()) {
+            return Result.failure(IllegalArgumentException("Please enter your password to confirm"))
+        }
+        val email = current.email?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("Account email is unavailable"))
+
+        return try {
+            val credential = EmailAuthProvider.getCredential(email, cleanPassword)
+            current.reauthenticate(credential).await()
+
+            val uid = current.uid
+            val userDocRef = firestore.collection("users").document(uid)
+            val subcollections = listOf("playlists", "favorites", "history", "followedArtists", "recentSearches")
+            for (sub in subcollections) {
+                val snap = userDocRef.collection(sub).get().await()
+                if (!snap.isEmpty) {
+                    snap.documents.chunked(450).forEach { chunk ->
+                        val batch = firestore.batch()
+                        chunk.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                }
+            }
+            userDocRef.delete().await()
+            current.delete().await()
+            Result.success(Unit)
+        } catch (_: FirebaseAuthInvalidCredentialsException) {
+            Result.failure(IllegalArgumentException("Incorrect password"))
+        } catch (_: FirebaseAuthRecentLoginRequiredException) {
+            Result.failure(IllegalStateException("Please sign in again before deleting your account"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     override suspend fun signOut() {

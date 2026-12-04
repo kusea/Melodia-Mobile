@@ -138,6 +138,21 @@ service cloud.firestore {
     //   - term: string (required, 1..100 chars)
     //   - searchedAt: timestamp (required)
     //
+    // Collection: copyrightReports
+    // Document ID: {reportId}
+    // Fields:
+    //   - songId: string (required, 1..100 chars, immutable)
+    //   - songTitle: string (required, 1..200 chars)
+    //   - artistName: string (required, 0..200 chars)
+    //   - reason: string (required, 'copyright_infringement' | 'unauthorized_upload' | 'inappropriate_content' | 'broken_or_wrong_audio' | 'other')
+    //   - details: string (required, 5..2000 chars)
+    //   - reporterUid: string (required, == request.auth.uid on create, immutable)
+    //   - reporterEmail: string (required, 0..254 chars)
+    //   - status: string (required, 'pending' on create; admin-only update to 'pending' | 'reviewing' | 'resolved' | 'dismissed')
+    //   - createdAt: timestamp (required, == request.time on create, immutable)
+    //   - adminNote: string (optional, admin-only update, 0..1000 chars)
+    //   - updatedAt: timestamp (optional, admin-only update)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -258,6 +273,11 @@ service cloud.firestore {
 
     function isValidOptionalBool(data, field) {
       return !(field in data) || data[field] is bool;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        isStringWithLength(data[field], minLen, maxLen);
     }
 
     function isValidNullableString(data, field, minLen, maxLen) {
@@ -461,6 +481,35 @@ service cloud.firestore {
         data.searchedAt is timestamp;
     }
 
+    function isValidCopyrightReport(data) {
+      return hasRequiredFields([
+          'songId', 'songTitle', 'artistName', 'reason', 'details',
+          'reporterUid', 'reporterEmail', 'status', 'createdAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'songId', 'songTitle', 'artistName', 'reason', 'details',
+          'reporterUid', 'reporterEmail', 'status', 'createdAt',
+          'adminNote', 'updatedAt'
+        ]) &&
+        isStringWithLength(data.songId, 1, 100) &&
+        isStringWithLength(data.songTitle, 1, 200) &&
+        isStringWithLength(data.artistName, 0, 200) &&
+        data.reason in [
+          'copyright_infringement',
+          'unauthorized_upload',
+          'inappropriate_content',
+          'broken_or_wrong_audio',
+          'other'
+        ] &&
+        isStringWithLength(data.details, 5, 2000) &&
+        isStringWithLength(data.reporterUid, 1, 128) &&
+        isStringWithLength(data.reporterEmail, 0, 254) &&
+        data.status in ['pending', 'reviewing', 'resolved', 'dismissed'] &&
+        data.createdAt is timestamp &&
+        isValidOptionalString(data, 'adminNote', 0, 1000) &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -554,7 +603,11 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() ||
+        (
+          isNonAnonymousOwner(uid) &&
+          (resource == null || resource.data.get('status', 'active') == 'active')
+        );
 
       match /listenerMonths/{month}/listeners/{uid} {
         allow read: if isNonAnonymousOwner(uid) || isAdmin();
@@ -609,7 +662,11 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidCuratedPlaylist(request.resource.data);
       allow update: if isAdmin() && isValidCuratedPlaylist(request.resource.data) &&
         (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() ||
+        (
+          isNonAnonymousOwner(uid) &&
+          (resource == null || resource.data.get('status', 'active') == 'active')
+        );
     }
 
     match /genres/{genreId} {
@@ -617,7 +674,11 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidGenre(request.resource.data);
       allow update: if isAdmin() && isValidGenre(request.resource.data) &&
         (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() ||
+        (
+          isNonAnonymousOwner(uid) &&
+          (resource == null || resource.data.get('status', 'active') == 'active')
+        );
     }
 
     // User profile documents (PII protected: owner or admin only)
@@ -658,7 +719,11 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() ||
+        (
+          isNonAnonymousOwner(uid) &&
+          (resource == null || resource.data.get('status', 'active') == 'active')
+        );
 
       // User-owned playlists (non-anonymous authenticated owner only)
       match /playlists/{playlistId} {
@@ -722,6 +787,28 @@ service cloud.firestore {
           isValidRecentSearch(request.resource.data);
         allow delete: if isNonAnonymousOwner(uid) && isActiveUserIfPresent(uid);
       }
+    }
+
+    // Copyright & content moderation reports (Play Console UGC compliance)
+    match /copyrightReports/{reportId} {
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isAuthenticated() &&
+        (!isNonAnonymous() || isActiveUserIfPresent(request.auth.uid)) &&
+        isValidCopyrightReport(request.resource.data) &&
+        hasOnlyAllowedFields([
+          'songId', 'songTitle', 'artistName', 'reason', 'details',
+          'reporterUid', 'reporterEmail', 'status', 'createdAt'
+        ]) &&
+        request.resource.data.reporterUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidCopyrightReport(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'adminNote', 'updatedAt']) &&
+        areImmutableFieldsUnchanged(['songId', 'reporterUid', 'createdAt']);
+      allow delete: if isAdmin();
     }
 
     // Default deny catch-all for any unmatched paths

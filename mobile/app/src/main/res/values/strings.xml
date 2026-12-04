@@ -580,4 +580,47 @@
     <string name="open_action">Open</string>
     <string name="auth_show_password_cd">Show password</string>
     <string name="auth_hide_password_cd">Hide password</string>
+
+    <!-- Play Console Compliance & Remote Config -->
+    <string name="close_action">Close</string>
+    <string name="settings_legal_section">LEGAL &amp; SAFETY</string>
+    <string name="privacy_policy_title">Privacy Policy</string>
+    <string name="privacy_policy_desc">Data usage, encryption, and your rights</string>
+    <string name="privacy_policy_open_web">Open Full Web Policy</string>
+    <string name="privacy_policy_body">Melodia collects only the data required to operate your music account and streaming experience:\n\n1. Account Data: Email address, display name, role, and preferred genres stored securely in Firebase Authentication and Cloud Firestore.\n2. Library &amp; Activity: Your playlists, liked songs, followed artists, recent searches, and listening history.\n3. Diagnostics &amp; Delivery: Firebase Crashlytics, Analytics, Cloud Messaging tokens, and media streaming via Cloudinary.\n4. Offline Protection: Downloaded audio files are encrypted on-device with AES-256-GCM via AndroidKeyStore and excluded from cloud backups.\n5. Your Rights &amp; Takedowns: You may permanently delete your account and personal cloud data at any time in Settings &gt; Legal &amp; Safety. Copyright holders or users can report infringing tracks directly from any song menu.</string>
+    <string name="copyright_notice_title">Copyright &amp; Content Moderation</string>
+    <string name="copyright_notice_desc">Report unauthorized or infringing tracks from any song\'s More menu.</string>
+    <string name="action_report_song">Report Copyright / Content</string>
+    <string name="report_dialog_title">Report Track</string>
+    <string name="report_dialog_target">%1$s — %2$s</string>
+    <string name="report_reason_copyright">Copyright infringement (DMCA)</string>
+    <string name="report_reason_unauthorized">Unauthorized artist upload</string>
+    <string name="report_reason_inappropriate">Inappropriate or abusive content</string>
+    <string name="report_reason_broken_audio">Broken or mismatched audio</string>
+    <string name="report_reason_other">Other</string>
+    <string name="report_details_label">Details (5–2000 characters)</string>
+    <string name="report_details_hint">Describe the copyright issue, proof of ownership, or problem…</string>
+    <string name="report_email_label">Contact Email (optional)</string>
+    <string name="report_submit_btn">Submit Report</string>
+    <string name="msg_report_submitted">Thank you. Your report has been submitted for review.</string>
+    <string name="msg_report_failed">Could not submit report</string>
+    <string name="delete_account_btn">Delete Account</string>
+    <string name="delete_account_title">Permanently Delete Account?</string>
+    <string name="delete_account_warning">This will permanently delete your account (%1$s), playlists, favorites, listening history, and encrypted offline downloads on this device. This action cannot be undone.</string>
+    <string name="delete_account_password_label">Enter password to confirm</string>
+    <string name="delete_account_confirm_btn">Delete Permanently</string>
+    <string name="msg_account_deleted">Your account and personal data have been permanently deleted.</string>
+    <string name="msg_delete_account_failed">Could not delete account</string>
+    <string name="home_load_more_songs">Load More Songs</string>
+    <string name="home_loading_more">Loading…</string>
+    <string name="maintenance_title">Scheduled Maintenance</string>
+    <string name="maintenance_default_msg">Melodia is currently undergoing maintenance to improve service stability. You can still listen to your downloaded tracks offline.</string>
+    <string name="maintenance_banner_prefix">Maintenance: %1$s</string>
+    <string name="maintenance_open_offline_btn">Open Offline Downloads</string>
+    <string name="force_update_title">Update Required</string>
+    <string name="force_update_desc">A newer version of Melodia (build %1$d or higher) is required to continue using online services. Please update from Google Play.</string>
+    <string name="force_update_btn">Update on Google Play</string>
+    <string name="remote_cfg_streaming_paused_banner">Online streaming is temporarily paused due to high load. Downloaded tracks remain playable.</string>
+    <string name="remote_cfg_streaming_paused_msg">Online streaming is temporarily paused. Play your downloaded tracks instead.</string>
+    <string name="remote_cfg_downloads_paused_msg">New offline downloads are temporarily paused for maintenance.</string>
 </resources>

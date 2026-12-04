@@ -21,7 +21,8 @@ class AuthRepositoryImpl(
     private val tokenStore: TokenStoreInterface,
     private val authGateway: AuthGateway = FirebaseAuthGateway(),
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
-    private val onLogoutCleanup: suspend () -> Unit = {}
+    private val onLogoutCleanup: suspend () -> Unit = {},
+    private val onDeleteAccountCleanup: suspend () -> Unit = onLogoutCleanup
 ) : AuthRepository {
 
     private val currentUserFlow = MutableStateFlow<User?>(null)
@@ -176,6 +177,23 @@ class AuthRepositoryImpl(
                 artistRequestStatus = "pending",
                 requestedArtistName = cleanName
             )
+        }
+        return result
+    }
+
+    override suspend fun deleteAccount(password: String): Result<Unit> {
+        val current = currentUserFlow.value
+            ?: return Result.failure(IllegalStateException("Sign in required"))
+        if (current.isGuest) {
+            return Result.failure(IllegalStateException("Guest accounts cannot be deleted"))
+        }
+        val result = authGateway.deleteAccount(password)
+        result.onSuccess {
+            profileObserverJob?.cancel()
+            profileObserverJob = null
+            runCatching { onDeleteAccountCleanup() }
+            tokenStore.clear()
+            currentUserFlow.value = null
         }
         return result
     }

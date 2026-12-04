@@ -94,6 +94,7 @@ object ErrorMessageLocalizer {
                 lower.contains("insufficient permissions") -> AppErrorCategory.PERMISSION_DENIED
 
             lower.contains("email or password is incorrect") ||
+                lower == "incorrect password" ||
                 lower.contains("invalid email or password") ||
                 lower.contains("supplied auth credential is incorrect") ||
                 lower.contains("password is invalid") ||

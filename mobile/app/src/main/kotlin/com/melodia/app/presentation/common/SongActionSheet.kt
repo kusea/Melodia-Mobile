@@ -10,13 +10,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -60,7 +63,8 @@ fun SongActionSheet(
     onOpenSleepTimer: () -> Unit,
     onViewArtist: (String) -> Unit,
     onViewAlbum: (String) -> Unit,
-    onViewCredits: (Song) -> Unit = {}
+    onViewCredits: (Song) -> Unit = {},
+    onReportSong: (Song) -> Unit = {}
 ) {
     if (song == null) return
 
@@ -74,6 +78,7 @@ fun SongActionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             // Header
@@ -197,6 +202,15 @@ fun SongActionSheet(
                 onClick = {
                     onDismiss()
                     onOpenSleepTimer()
+                }
+            )
+
+            ActionRowItem(
+                icon = Icons.Default.Flag,
+                title = stringResource(R.string.action_report_song),
+                onClick = {
+                    onDismiss()
+                    onReportSong(song)
                 }
             )
 

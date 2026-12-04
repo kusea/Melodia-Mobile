@@ -28,9 +28,11 @@ private class FakeAuthGateway : AuthGateway {
     var nextSignInResult: Result<User>? = null
     var nextRegisterResult: Result<User>? = null
     var nextGuestResult: Result<User>? = null
+    var nextDeleteAccountResult: Result<Unit> = Result.success(Unit)
     var signInCalled = false
     var registerCalled = false
     var signOutCalled = false
+    var deleteAccountPassword: String? = null
     var savedGenres: Pair<String, List<String>>? = null
     var requestedArtist: Pair<String, String>? = null
     val profileUpdates = MutableSharedFlow<UserProfileUpdate>(extraBufferCapacity = 8)
@@ -88,6 +90,14 @@ private class FakeAuthGateway : AuthGateway {
     override suspend fun requestArtistRole(uid: String, artistName: String): Result<Unit> {
         requestedArtist = uid to artistName
         return Result.success(Unit)
+    }
+
+    override suspend fun deleteAccount(password: String): Result<Unit> {
+        deleteAccountPassword = password
+        return nextDeleteAccountResult.onSuccess {
+            signedInUser = null
+            initialUserId = null
+        }
     }
 
     override suspend fun signOut() {
@@ -330,5 +340,56 @@ class AuthRepositoryTest {
         assertTrue(gateway.signOutCalled)
         assertNull(tokenStore.userId)
         assertNull(repo.getCurrentUser().first())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun deleteAccount_whenSignedInAndValidPassword_clearsSessionAndRunsDeleteCleanup() = runTest {
+        var deleteCleanupCount = 0
+        val repo = AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = gateway,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            onDeleteAccountCleanup = { deleteCleanupCount++ }
+        )
+        repo.login("user@test.com", "validPass123")
+        assertNotNull(tokenStore.userId)
+
+        val res = repo.deleteAccount("validPass123")
+
+        assertTrue(res.isSuccess)
+        assertEquals("validPass123", gateway.deleteAccountPassword)
+        assertEquals(1, deleteCleanupCount)
+        assertNull(tokenStore.userId)
+        assertNull(repo.getCurrentUser().first())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun deleteAccount_whenGatewayFails_keepsActiveSession() = runTest {
+        var deleteCleanupCount = 0
+        gateway.nextDeleteAccountResult = Result.failure(IllegalArgumentException("Incorrect password"))
+        val repo = AuthRepositoryImpl(
+            tokenStore = tokenStore,
+            authGateway = gateway,
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            onDeleteAccountCleanup = { deleteCleanupCount++ }
+        )
+        repo.login("user@test.com", "validPass123")
+
+        val res = repo.deleteAccount("wrongPass")
+
+        assertTrue(res.isFailure)
+        assertEquals(0, deleteCleanupCount)
+        assertNotNull(tokenStore.userId)
+        assertNotNull(repo.getCurrentUser().first())
+    }
+
+    @Test
+    fun deleteAccount_forGuestUser_isRejected() = runTest {
+        authRepository.loginAsGuest()
+        val res = authRepository.deleteAccount("anything")
+        assertTrue(res.isFailure)
+        assertNull(gateway.deleteAccountPassword)
     }
 }

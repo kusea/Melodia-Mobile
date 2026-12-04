@@ -170,6 +170,17 @@ class CatalogRepositoryImpl(
         catalogDataSource.refreshCatalog()
     }
 
+    override suspend fun loadMoreSongs() {
+        catalogDataSource.loadMoreSongs()
+    }
+
+    override suspend fun submitCopyrightReport(
+        song: Song,
+        reason: String,
+        details: String,
+        contactEmail: String
+    ): Result<Unit> = catalogDataSource.submitCopyrightReport(song, reason, details, contactEmail)
+
     override fun getAllSongs(): Flow<List<Song>> = songsFlow
 
     override fun getAllAlbums(): Flow<List<Album>> = albumsFlow

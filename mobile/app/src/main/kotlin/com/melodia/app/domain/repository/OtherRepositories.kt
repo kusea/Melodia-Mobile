@@ -34,6 +34,7 @@ interface AuthRepository {
     suspend fun logout()
     suspend fun savePreferredGenres(genres: List<String>)
     suspend fun requestArtistRole(artistName: String): Result<Unit> = Result.failure(UnsupportedOperationException())
+    suspend fun deleteAccount(password: String): Result<Unit> = Result.failure(UnsupportedOperationException())
 }
 
 interface DownloadRepository {

@@ -25,21 +25,35 @@ class MemoryTokenStore : TokenStoreInterface {
 
 class TokenStore(context: Context) : TokenStoreInterface {
 
-    private val prefs: SharedPreferences = try {
-        val masterKey = MasterKey.Builder(context)
+    private val prefs: SharedPreferences = createPreferences(context.applicationContext)
+
+    private fun createPreferences(appContext: Context): SharedPreferences {
+        return try {
+            buildEncryptedPrefs(appContext)
+        } catch (_: Exception) {
+            // KeyStore keys are device-bound and cannot survive restore/corruption.
+            // Reset corrupted encrypted prefs once and retry before falling back.
+            runCatching { appContext.deleteSharedPreferences("melodia_secure_tokens") }
+            try {
+                buildEncryptedPrefs(appContext)
+            } catch (_: Exception) {
+                appContext.getSharedPreferences("melodia_secure_tokens_fallback", Context.MODE_PRIVATE)
+            }
+        }
+    }
+
+    private fun buildEncryptedPrefs(appContext: Context): SharedPreferences {
+        val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
 
-        EncryptedSharedPreferences.create(
-            context,
+        return EncryptedSharedPreferences.create(
+            appContext,
             "melodia_secure_tokens",
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-    } catch (e: Exception) {
-        // Fallback for emulator / non-supported hardware
-        context.getSharedPreferences("melodia_secure_tokens_fallback", Context.MODE_PRIVATE)
     }
 
     override var accessToken: String?

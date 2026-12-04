@@ -92,6 +92,7 @@ fun HomeScreen(
     sonicChemistry: SonicChemistryMatch? = null,
     syncStatus: CatalogSyncStatus = CatalogSyncStatus(),
     onRetrySync: () -> Unit = {},
+    onLoadMoreSongs: () -> Unit = {},
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit = {},
     onSonicChemistryClick: (List<Song>) -> Unit = {},
@@ -624,6 +625,26 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (syncStatus.hasMoreSongs) {
+                Spacer(modifier = Modifier.height(20.dp))
+                OutlinedButton(
+                    onClick = onLoadMoreSongs,
+                    enabled = !syncStatus.isLoadingMoreSongs,
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (syncStatus.isLoadingMoreSongs) R.string.home_loading_more
+                            else R.string.home_load_more_songs
+                        )
+                    )
                 }
             }
             }

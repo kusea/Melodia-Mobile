@@ -10,6 +10,7 @@ import com.melodia.app.data.remote.firebase.FirebaseAuthGateway
 import com.melodia.app.data.remote.firebase.FirebaseProvider
 import com.melodia.app.data.remote.firebase.FirestoreCatalogDataSource
 import com.melodia.app.data.remote.firebase.FirestorePlaylistDataSource
+import com.melodia.app.data.remote.firebase.RemoteConfigManager
 import com.melodia.app.data.repository.AuthRepositoryImpl
 import com.melodia.app.data.repository.CatalogRepositoryImpl
 import com.melodia.app.data.repository.DownloadRepositoryImpl
@@ -33,6 +34,7 @@ interface AppContainer {
     val settingsDataStore: SettingsDataStore
     val localDownloadStore: LocalDownloadStore
     val networkMonitor: NetworkMonitor
+    val remoteConfigManager: RemoteConfigManager
     val catalogRepository: CatalogRepository
     val playlistRepository: PlaylistRepository
     val authRepository: AuthRepository
@@ -43,6 +45,7 @@ interface AppContainer {
 class DefaultAppContainer(private val context: Context) : AppContainer {
     override val tokenStore: TokenStore by lazy { TokenStore(context) }
     override val settingsDataStore: SettingsDataStore by lazy { SettingsDataStore(context) }
+    override val remoteConfigManager: RemoteConfigManager by lazy { RemoteConfigManager() }
     override val localDownloadStore: LocalDownloadStore by lazy {
         val initialUid = runCatching {
             FirebaseProvider.auth.currentUser?.takeIf { !it.isAnonymous }?.uid
@@ -79,6 +82,12 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             authGateway = FirebaseAuthGateway(FirebaseProvider.auth, FirebaseProvider.firestore),
             onLogoutCleanup = {
                 downloadRepository.clearTransientDownloadsOnLogout()
+                playerRepository.clearQueue()
+            },
+            onDeleteAccountCleanup = {
+                downloadRepository.clearAllDownloads()
+                localDownloadStore.setActiveUser(null)
+                playbackQueueStore.clear()
                 playerRepository.clearQueue()
             }
         )
@@ -129,7 +138,8 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             resolveLocalEncryptedPath = localDownloadStore::getLocalFilePath,
             playbackQueueStore = playbackQueueStore,
             isOnlineProvider = { networkMonitor.isOnline.value },
-            isOfflineModeProvider = { offlineModeOnlySnapshot }
+            isOfflineModeProvider = { offlineModeOnlySnapshot },
+            isStreamingDisabledProvider = { remoteConfigManager.config.value.killSwitchStreaming }
         )
     }
 }

@@ -1,13 +1,9 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Exclude hardware KeyStore-bound encrypted preferences, offline audio, and caches -->
+    <exclude domain="sharedpref" path="melodia_secure_tokens.xml" />
+    <exclude domain="sharedpref" path="melodia_secure_tokens_fallback.xml" />
+    <exclude domain="file" path="melodia_downloads" />
+    <exclude domain="file" path="melodia_queue" />
+    <exclude domain="file" path="datastore" />
 </full-backup-content>

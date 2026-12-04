@@ -94,6 +94,7 @@ fun AuthScreen(
     onClearError: () -> Unit = {},
     isOnline: Boolean = true,
     onOpenOfflineDownloads: () -> Unit = {},
+    onOpenPrivacyPolicy: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -560,6 +561,15 @@ fun AuthScreen(
                     }
                 }
             }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                TextButton(onClick = onOpenPrivacyPolicy) {
+                    Text(
+                        text = stringResource(R.string.privacy_policy_title),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

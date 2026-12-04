@@ -9,6 +9,8 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import com.melodia.app.data.local.security.AesCipherManager
 import java.io.File
 import java.io.FileInputStream
@@ -90,22 +92,36 @@ class EncryptedOrDefaultDataSourceFactory(
     context: Context
 ) : DataSource.Factory {
 
-    private val defaultFactory = DefaultDataSource.Factory(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val httpFactory = DefaultHttpDataSource.Factory()
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(30_000)
+        .setAllowCrossProtocolRedirects(false)
+
+    private val defaultFactory = DefaultDataSource.Factory(appContext, httpFactory)
+
+    private val cachedHttpFactory = CacheDataSource.Factory()
+        .setCache(AudioStreamCache.get(appContext))
+        .setUpstreamDataSourceFactory(httpFactory)
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
     override fun createDataSource(): DataSource {
         val delegate = defaultFactory.createDataSource()
+        val cachedHttpDelegate = cachedHttpFactory.createDataSource()
         return object : DataSource {
             private var active: DataSource? = null
 
             override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
                 delegate.addTransferListener(transferListener)
+                cachedHttpDelegate.addTransferListener(transferListener)
             }
 
             override fun open(dataSpec: DataSpec): Long {
-                val chosen = if (dataSpec.uri.scheme == "melodia-enc") {
-                    EncryptedFileDataSource()
-                } else {
-                    delegate
+                val scheme = dataSpec.uri.scheme?.lowercase()
+                val chosen = when (scheme) {
+                    "melodia-enc" -> EncryptedFileDataSource()
+                    "http", "https" -> cachedHttpDelegate
+                    else -> delegate
                 }
                 active = chosen
                 return chosen.open(dataSpec)

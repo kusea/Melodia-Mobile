@@ -11,6 +11,7 @@ Thumbs.db
 .kotlin/
 *.jks
 *.keystore
+keystore.properties
 
 # Environment & local secrets
 .env

@@ -20,12 +20,21 @@ enum class AddSongOutcome {
 
 data class CatalogSyncStatus(
     val isLoading: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val hasMoreSongs: Boolean = false,
+    val isLoadingMoreSongs: Boolean = false
 )
 
 interface CatalogRepository {
     fun getCatalogSyncStatus(): Flow<CatalogSyncStatus> = flowOf(CatalogSyncStatus(isLoading = false))
     suspend fun refreshCatalog() {}
+    suspend fun loadMoreSongs() {}
+    suspend fun submitCopyrightReport(
+        song: Song,
+        reason: String,
+        details: String,
+        contactEmail: String
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("Not implemented"))
     fun getAllSongs(): Flow<List<Song>> = getQuickPicks()
     fun getAllAlbums(): Flow<List<Album>> = flowOf(emptyList())
     fun getQuickPicks(): Flow<List<Song>>

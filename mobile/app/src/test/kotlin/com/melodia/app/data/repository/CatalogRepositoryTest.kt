@@ -118,6 +118,8 @@ private class FakeCatalogDataSource : CatalogDataSource {
     var clearHistoryCalls = 0
     var recordQualifiedPlayCalls = 0
     var refreshCatalogCalls = 0
+    var loadMoreSongsCalls = 0
+    val submittedReports = mutableListOf<Triple<String, String, String>>()
     var lastQualifiedPlayTriple: Triple<String, String, String>? = null
     val updatedSongIds = mutableListOf<String>()
     val createdSongs = mutableListOf<Song>()
@@ -129,6 +131,20 @@ private class FakeCatalogDataSource : CatalogDataSource {
 
     override suspend fun refreshCatalog() {
         refreshCatalogCalls++
+    }
+
+    override suspend fun loadMoreSongs() {
+        loadMoreSongsCalls++
+    }
+
+    override suspend fun submitCopyrightReport(
+        song: Song,
+        reason: String,
+        details: String,
+        contactEmail: String
+    ): Result<Unit> {
+        submittedReports.add(Triple(song.id, reason, details))
+        return Result.success(Unit)
     }
 
     override fun observeSongs(): Flow<List<Song>> = songsFlow.asStateFlow()
@@ -601,5 +617,24 @@ class CatalogRepositoryTest {
         )
         assertTrue(tooManyGenres.isFailure)
         assertEquals(1, dataSource.createdSongs.size)
+    }
+
+    @Test
+    fun loadMoreSongsAndCopyrightReport_delegateToDataSource() = runTest {
+        val song = dataSource.songsFlow.value.first()
+        catalogRepository.loadMoreSongs()
+        val reportResult = catalogRepository.submitCopyrightReport(
+            song = song,
+            reason = "copyright_infringement",
+            details = "Original track belongs to our label.",
+            contactEmail = "legal@example.com"
+        )
+
+        assertEquals(1, dataSource.loadMoreSongsCalls)
+        assertTrue(reportResult.isSuccess)
+        assertEquals(
+            listOf(Triple("s_01", "copyright_infringement", "Original track belongs to our label.")),
+            dataSource.submittedReports
+        )
     }
 }

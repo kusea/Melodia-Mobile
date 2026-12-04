@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -5,6 +7,28 @@ plugins {
   id("com.google.gms.google-services")
   id("com.google.firebase.crashlytics")
 }
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+  if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use { load(it) }
+  }
+}
+
+fun resolveSigningValue(propKey: String, envKey: String): String? =
+  keystoreProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
+    ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFilePath = resolveSigningValue("storeFile", "MELODIA_STORE_FILE")
+val releaseStorePassword = resolveSigningValue("storePassword", "MELODIA_STORE_PASSWORD")
+val releaseKeyAlias = resolveSigningValue("keyAlias", "MELODIA_KEY_ALIAS")
+val releaseKeyPassword = resolveSigningValue("keyPassword", "MELODIA_KEY_PASSWORD")
+val releaseStoreFile = releaseStoreFilePath?.let { rootProject.file(it) }
+val hasReleaseSigning = releaseStoreFile != null &&
+  releaseStoreFile.exists() &&
+  releaseStorePassword != null &&
+  releaseKeyAlias != null &&
+  releaseKeyPassword != null
 
 android {
   namespace = "com.melodia.app"
@@ -17,10 +41,29 @@ android {
     versionName = "1.0"
   }
 
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = releaseStoreFile
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
+        enableV4Signing = true
+      }
+    }
+  }
+
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
   }
   compileOptions {
@@ -29,6 +72,7 @@ android {
   }
   buildFeatures {
     compose = true
+    buildConfig = true
   }
 
   packaging {
@@ -54,6 +98,9 @@ dependencies {
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.crashlytics)
+  implementation(libs.firebase.config)
+  implementation(libs.firebase.appcheck.playintegrity)
+  debugImplementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.play.services)
   implementation(libs.kotlinx.serialization.json)
 

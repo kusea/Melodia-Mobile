@@ -1,8 +1,12 @@
 package com.melodia.app.presentation
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import com.melodia.app.BuildConfig
+import com.melodia.app.service.player.AudioStreamCache
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,8 +81,13 @@ import com.melodia.app.presentation.artist.ArtistDetailScreen
 import com.melodia.app.presentation.auth.AuthScreen
 import com.melodia.app.presentation.auth.OnboardingScreen
 import com.melodia.app.presentation.auth.SplashScreen
+import com.melodia.app.presentation.common.CopyrightReportDialog
+import com.melodia.app.presentation.common.DeleteAccountDialog
 import com.melodia.app.presentation.common.ErrorMessageLocalizer
+import com.melodia.app.presentation.common.ForceUpdateBlockingDialog
+import com.melodia.app.presentation.common.MaintenanceBlockingScreen
 import com.melodia.app.presentation.common.MiniPlayer
+import com.melodia.app.presentation.common.PrivacyPolicyDialog
 import com.melodia.app.presentation.common.SongActionSheet
 import com.melodia.app.presentation.common.SongCreditsSheet
 import com.melodia.app.presentation.downloads.DownloadsScreen
@@ -135,7 +144,17 @@ fun MelodiaAppRoot(container: AppContainer) {
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
+    var reportTargetSong by remember { mutableStateOf<Song?>(null) }
+    var isSubmittingReport by remember { mutableStateOf(false) }
+    var reportError by remember { mutableStateOf<String?>(null) }
+    var cacheRefreshTick by remember { mutableStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val appControl by container.remoteConfigManager.config.collectAsState()
 
     // State from Repositories
     val currentSong by container.playerRepository.currentSong.collectAsState()
@@ -220,13 +239,13 @@ fun MelodiaAppRoot(container: AppContainer) {
 
     val runIfPlayable: (Song, () -> Unit) -> Unit = { song, onPlayable ->
         val isAvailableOffline = song.isDownloaded || downloadedSongs.any { it.id == song.id }
-        if ((isOfflineModeOnly || !isOnline) && !isAvailableOffline) {
+        if ((isOfflineModeOnly || appControl.killSwitchStreaming || !isOnline) && !isAvailableOffline) {
             scope.launch {
                 snackbarHostState.showSnackbar(
-                    if (isOfflineModeOnly) {
-                        context.getString(R.string.offline_msg_mode_enabled)
-                    } else {
-                        context.getString(R.string.offline_msg_no_internet)
+                    when {
+                        appControl.killSwitchStreaming -> context.getString(R.string.remote_cfg_streaming_paused_msg)
+                        isOfflineModeOnly -> context.getString(R.string.offline_msg_mode_enabled)
+                        else -> context.getString(R.string.offline_msg_no_internet)
                     }
                 )
             }
@@ -460,6 +479,44 @@ fun MelodiaAppRoot(container: AppContainer) {
                 .padding(paddingValues)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
+                if (appControl.maintenanceEnabled && !appControl.maintenanceBlocking &&
+                    currentScreen != Screen.Splash
+                ) {
+                    val bannerBody = appControl.maintenanceMessage.ifBlank {
+                        stringResource(R.string.maintenance_default_msg)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.maintenance_banner_prefix, bannerBody),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                } else if (appControl.killSwitchStreaming &&
+                    currentScreen != Screen.Splash &&
+                    currentScreen != Screen.Onboarding
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.remote_cfg_streaming_paused_banner),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+
                 if ((isOfflineModeOnly || !isOnline) &&
                     currentScreen != Screen.Splash &&
                     currentScreen != Screen.Onboarding
@@ -516,6 +573,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                         onRetrySync = {
                             scope.launch {
                                 runCatching { container.catalogRepository.refreshCatalog() }
+                            }
+                        },
+                        onLoadMoreSongs = {
+                            scope.launch {
+                                runCatching { container.catalogRepository.loadMoreSongs() }
                             }
                         },
                         onSongClick = { song ->
@@ -745,6 +807,10 @@ fun MelodiaAppRoot(container: AppContainer) {
                         },
                         onDownloadAll = {
                             scope.launch {
+                                if (appControl.killSwitchDownloads) {
+                                    snackbarHostState.showSnackbar(context.getString(R.string.remote_cfg_downloads_paused_msg))
+                                    return@launch
+                                }
                                 if (currentUser?.isGuest != false) {
                                     snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_download))
                                     return@launch
@@ -944,6 +1010,9 @@ fun MelodiaAppRoot(container: AppContainer) {
                 }
 
                 is Screen.Settings -> {
+                    val totalUsedBytes = remember(storageInfo.melodiaUsedBytes, cacheRefreshTick) {
+                        storageInfo.melodiaUsedBytes + AudioStreamCache.usedBytes(context)
+                    }
                     SettingsScreen(
                         currentUser = currentUser,
                         themeMode = themeMode,
@@ -951,7 +1020,7 @@ fun MelodiaAppRoot(container: AppContainer) {
                         isWifiOnly = isWifiOnly,
                         isOfflineModeOnly = isOfflineModeOnly,
                         isTextScalingEnabled = isTextScalingEnabled,
-                        melodiaUsedBytes = storageInfo.melodiaUsedBytes,
+                        melodiaUsedBytes = totalUsedBytes,
                         onThemeModeChange = { mode ->
                             scope.launch { container.settingsDataStore.setThemeMode(mode) }
                         },
@@ -968,7 +1037,15 @@ fun MelodiaAppRoot(container: AppContainer) {
                             scope.launch { container.settingsDataStore.setTextScalingEnabled(enabled) }
                         },
                         onClearCache = {
-                            runCatching { context.cacheDir.deleteRecursively() }
+                            AudioStreamCache.clear(context)
+                            runCatching {
+                                context.cacheDir.listFiles()?.forEach { child ->
+                                    if (child.name != "melodia_stream_cache") {
+                                        child.deleteRecursively()
+                                    }
+                                }
+                            }
+                            cacheRefreshTick++
                         },
                         onOpenArtistStudio = {
                             if (currentUser?.role == "artist") {
@@ -985,6 +1062,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                                     }
                                     .onFailure { err -> showErrorSnackbar(err, R.string.msg_artist_request_failed) }
                             }
+                        },
+                        onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true },
+                        onDeleteAccount = {
+                            deleteAccountError = null
+                            showDeleteAccountDialog = true
                         },
                         onBack = { backStack.pop() },
                         onLogout = {
@@ -1056,11 +1138,25 @@ fun MelodiaAppRoot(container: AppContainer) {
                         errorMessage = authError,
                         onClearError = { authError = null },
                         isOnline = isOnline,
-                        onOpenOfflineDownloads = { backStack.push(Screen.OfflineDownloads) }
+                        onOpenOfflineDownloads = { backStack.push(Screen.OfflineDownloads) },
+                        onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true }
                     )
                 }
             }
                 }
+            }
+
+            if (appControl.maintenanceEnabled && appControl.maintenanceBlocking &&
+                currentScreen != Screen.Splash &&
+                currentScreen != Screen.OfflineDownloads
+            ) {
+                MaintenanceBlockingScreen(
+                    message = appControl.maintenanceMessage,
+                    onOpenOfflineDownloads = {
+                        isNowPlayingExpanded = false
+                        backStack.push(Screen.OfflineDownloads)
+                    }
+                )
             }
 
             // Full-Screen NowPlaying Overlay with Slide Animation
@@ -1156,7 +1252,9 @@ fun MelodiaAppRoot(container: AppContainer) {
             },
             onDownload = { song ->
                 scope.launch {
-                    if (currentUser?.isGuest != false) {
+                    if (appControl.killSwitchDownloads) {
+                        snackbarHostState.showSnackbar(context.getString(R.string.remote_cfg_downloads_paused_msg))
+                    } else if (currentUser?.isGuest != false) {
                         snackbarHostState.showSnackbar(context.getString(R.string.msg_sign_in_download))
                     } else {
                         runCatching { container.downloadRepository.enqueueDownload(song) }
@@ -1197,7 +1295,11 @@ fun MelodiaAppRoot(container: AppContainer) {
                 isNowPlayingExpanded = false
                 backStack.push(Screen.AlbumDetail(albumId))
             },
-            onViewCredits = { song -> creditsSheetSong = song }
+            onViewCredits = { song -> creditsSheetSong = song },
+            onReportSong = { song ->
+                reportError = null
+                reportTargetSong = song
+            }
         )
     }
 
@@ -1474,6 +1576,101 @@ fun MelodiaAppRoot(container: AppContainer) {
                 OutlinedButton(onClick = { cellularConfirmSongs = emptyList() }) {
                     Text(stringResource(R.string.dialog_wait_for_wifi))
                 }
+            }
+        )
+    }
+
+    if (showPrivacyPolicyDialog) {
+        PrivacyPolicyDialog(
+            privacyPolicyUrl = appControl.privacyPolicyUrl,
+            onDismiss = { showPrivacyPolicyDialog = false }
+        )
+    }
+
+    reportTargetSong?.let { song ->
+        val defaultEmail = currentUser?.takeIf { !it.isGuest }?.email.orEmpty()
+        CopyrightReportDialog(
+            song = song,
+            defaultEmail = defaultEmail,
+            isSubmitting = isSubmittingReport,
+            errorMessage = reportError,
+            onDismiss = {
+                reportTargetSong = null
+                reportError = null
+            },
+            onSubmit = { reason, details, contactEmail ->
+                scope.launch {
+                    isSubmittingReport = true
+                    reportError = null
+                    val result = container.catalogRepository.submitCopyrightReport(
+                        song = song,
+                        reason = reason,
+                        details = details,
+                        contactEmail = contactEmail
+                    )
+                    isSubmittingReport = false
+                    result.onSuccess {
+                        reportTargetSong = null
+                        snackbarHostState.showSnackbar(context.getString(R.string.msg_report_submitted))
+                    }.onFailure { err ->
+                        reportError = ErrorMessageLocalizer.localize(
+                            context,
+                            err.message,
+                            R.string.msg_report_failed,
+                            isOnline = isOnline
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountDialog(
+            userEmail = currentUser?.email.orEmpty(),
+            isDeleting = isDeletingAccount,
+            errorMessage = deleteAccountError,
+            onDismiss = {
+                showDeleteAccountDialog = false
+                deleteAccountError = null
+            },
+            onConfirmDelete = { password ->
+                scope.launch {
+                    isDeletingAccount = true
+                    deleteAccountError = null
+                    val result = container.authRepository.deleteAccount(password)
+                    isDeletingAccount = false
+                    result.onSuccess {
+                        showDeleteAccountDialog = false
+                        isNowPlayingExpanded = false
+                        backStack.replaceAll(Screen.Auth)
+                        snackbarHostState.showSnackbar(context.getString(R.string.msg_account_deleted))
+                    }.onFailure { err ->
+                        deleteAccountError = ErrorMessageLocalizer.localize(
+                            context,
+                            err.message,
+                            R.string.msg_delete_account_failed,
+                            isOnline = isOnline
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    if (BuildConfig.VERSION_CODE.toLong() < appControl.minSupportedVersionCode) {
+        ForceUpdateBlockingDialog(
+            minVersionCode = appControl.minSupportedVersionCode,
+            onOpenPlayStore = {
+                val pkg = context.packageName
+                val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val webIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=$pkg")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(marketIntent) }
+                    .onFailure { runCatching { context.startActivity(webIntent) } }
             }
         )
     }

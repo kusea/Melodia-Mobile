@@ -580,4 +580,47 @@
     <string name="open_action">Mở</string>
     <string name="auth_show_password_cd">Hiện mật khẩu</string>
     <string name="auth_hide_password_cd">Ẩn mật khẩu</string>
+
+    <!-- Play Console Compliance & Remote Config -->
+    <string name="close_action">Đóng</string>
+    <string name="settings_legal_section">PHÁP LÝ &amp; AN TOÀN</string>
+    <string name="privacy_policy_title">Chính sách quyền riêng tư</string>
+    <string name="privacy_policy_desc">Dữ liệu thu thập, mã hóa và quyền của bạn</string>
+    <string name="privacy_policy_open_web">Mở bản web đầy đủ</string>
+    <string name="privacy_policy_body">Melodia chỉ thu thập dữ liệu cần thiết để vận hành tài khoản và trải nghiệm nghe nhạc:\n\n1. Dữ liệu tài khoản: Email, tên hiển thị, vai trò và thể loại yêu thích được lưu trữ an toàn trên Firebase Authentication và Cloud Firestore.\n2. Thư viện &amp; Hoạt động: Danh sách phát, bài hát yêu thích, nghệ sĩ theo dõi, tìm kiếm gần đây và lịch sử nghe.\n3. Chẩn đoán &amp; Phân phối: Firebase Crashlytics, Analytics, FCM token và phát nhạc qua Cloudinary.\n4. Bảo vệ ngoại tuyến: Bài hát tải về được mã hóa AES-256-GCM bằng AndroidKeyStore trên thiết bị và không bị sao lưu lên đám mây.\n5. Quyền người dùng &amp; Bản quyền: Bạn có thể xóa vĩnh viễn tài khoản và dữ liệu cá nhân bất cứ lúc nào trong Cài đặt &gt; Pháp lý &amp; An toàn. Chủ sở hữu bản quyền hoặc người dùng có thể báo cáo bài hát vi phạm trực tiếp trong menu tùy chọn bài hát.</string>
+    <string name="copyright_notice_title">Bản quyền &amp; Kiểm duyệt nội dung</string>
+    <string name="copyright_notice_desc">Báo cáo bài hát vi phạm bản quyền hoặc đăng tải trái phép từ menu của bài hát.</string>
+    <string name="action_report_song">Báo cáo bản quyền / Nội dung</string>
+    <string name="report_dialog_title">Báo cáo bài hát</string>
+    <string name="report_dialog_target">%1$s — %2$s</string>
+    <string name="report_reason_copyright">Vi phạm bản quyền (DMCA)</string>
+    <string name="report_reason_unauthorized">Đăng tải trái phép</string>
+    <string name="report_reason_inappropriate">Nội dung không phù hợp</string>
+    <string name="report_reason_broken_audio">Âm thanh lỗi hoặc sai bài hát</string>
+    <string name="report_reason_other">Khác</string>
+    <string name="report_details_label">Chi tiết (5–2000 ký tự)</string>
+    <string name="report_details_hint">Mô tả vấn đề bản quyền, bằng chứng sở hữu hoặc sự cố…</string>
+    <string name="report_email_label">Email liên hệ (không bắt buộc)</string>
+    <string name="report_submit_btn">Gửi báo cáo</string>
+    <string name="msg_report_submitted">Cảm ơn bạn. Báo cáo đã được gửi để quản trị viên xem xét.</string>
+    <string name="msg_report_failed">Không thể gửi báo cáo</string>
+    <string name="delete_account_btn">Xóa tài khoản</string>
+    <string name="delete_account_title">Xóa vĩnh viễn tài khoản?</string>
+    <string name="delete_account_warning">Thao tác này sẽ xóa vĩnh viễn tài khoản (%1$s), danh sách phát, bài hát yêu thích, lịch sử nghe và toàn bộ nhạc tải ngoại tuyến trên thiết bị. Không thể hoàn tác.</string>
+    <string name="delete_account_password_label">Nhập mật khẩu để xác nhận</string>
+    <string name="delete_account_confirm_btn">Xóa vĩnh viễn</string>
+    <string name="msg_account_deleted">Tài khoản và dữ liệu cá nhân của bạn đã được xóa vĩnh viễn.</string>
+    <string name="msg_delete_account_failed">Không thể xóa tài khoản</string>
+    <string name="home_load_more_songs">Tải thêm bài hát</string>
+    <string name="home_loading_more">Đang tải…</string>
+    <string name="maintenance_title">Hệ thống đang bảo trì</string>
+    <string name="maintenance_default_msg">Melodia đang được bảo trì để nâng cao độ ổn định. Bạn vẫn có thể nghe các bài hát đã tải ngoại tuyến.</string>
+    <string name="maintenance_banner_prefix">Bảo trì: %1$s</string>
+    <string name="maintenance_open_offline_btn">Mở nhạc đã tải ngoại tuyến</string>
+    <string name="force_update_title">Yêu cầu cập nhật</string>
+    <string name="force_update_desc">Cần phiên bản Melodia mới hơn (từ bản dựng %1$d trở lên) để tiếp tục sử dụng dịch vụ trực tuyến. Vui lòng cập nhật trên Google Play.</string>
+    <string name="force_update_btn">Cập nhật trên Google Play</string>
+    <string name="remote_cfg_streaming_paused_banner">Phát trực tuyến tạm thời bị giới hạn do quá tải. Các bài đã tải vẫn nghe bình thường.</string>
+    <string name="remote_cfg_streaming_paused_msg">Phát trực tuyến đang tạm dừng. Vui lòng nghe các bài hát đã tải về.</string>
+    <string name="remote_cfg_downloads_paused_msg">Tính năng tải nhạc mới đang tạm dừng để bảo trì.</string>
 </resources>
